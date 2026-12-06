@@ -1,0 +1,274 @@
+/* 页面配色由 main.ts 从颜色令牌推导后写进这些变量；这里只是无脚本时的兜底。 */
+:root {
+  --bg: #f4f1ea;
+  --ink: #3b3a36;
+  --muted: #80796d;
+  --line: #aebfa2;
+  --panel: #eef0e3;
+  --accent: #b96a4f;
+  --focus: #55606b;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    15px / 1.65 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  margin: 0;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.3;
+}
+h1 {
+  font-size: 22px;
+  letter-spacing: 0.04em;
+}
+h2 {
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+h3 {
+  font-size: 14px;
+  margin: 20px 0 8px;
+}
+p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  max-width: 72ch;
+}
+canvas {
+  display: block;
+  image-rendering: pixelated;
+  max-width: 100%;
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: var(--bg);
+  border-bottom: 2px solid var(--line);
+}
+.bar .sub {
+  margin: 2px 0 0;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+.seg {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+.seg legend {
+  float: left;
+  margin-right: 8px;
+  padding: 0;
+  color: var(--muted);
+}
+.seg label,
+.seg select {
+  padding: 3px 8px;
+  border: 2px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.seg label:has(:checked) {
+  border-color: var(--accent);
+}
+.seg label:focus-within,
+.seg select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.seg input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.wrap {
+  display: grid;
+  gap: 20px;
+  padding: 20px 24px 48px;
+}
+.box {
+  border: 2px solid var(--line);
+  background: var(--panel);
+  padding: 16px 20px 20px;
+}
+.strip {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+.card {
+  border: 2px solid var(--line);
+  padding: 12px;
+  background: var(--bg);
+}
+.card canvas {
+  margin: 8px 0 10px;
+}
+.card .no {
+  color: var(--accent);
+  margin-right: 6px;
+}
+.card .key {
+  color: var(--muted);
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sw {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line);
+  vertical-align: -1px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+th,
+td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+th {
+  color: var(--muted);
+  font-weight: 600;
+}
+td:last-child,
+th:last-child {
+  white-space: normal;
+  min-width: 16rem;
+}
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#curves {
+  margin: 16px 0 8px;
+  border: 2px solid var(--line);
+  background: var(--bg);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.growth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.growth figure {
+  margin: 0;
+  border: 2px solid var(--line);
+  padding: 10px;
+  background: var(--bg);
+}
+.growth figcaption {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.defs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 20px;
+  margin: 16px 0 0;
+  font-size: 13px;
+}
+.defs dt {
+  color: var(--accent);
+}
+.defs dd {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto;
+  }
+}
+@media (max-width: 560px) {
+  .bar,
+  .wrap {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .defs {
+    grid-template-columns: 1fr;
+  }
+}

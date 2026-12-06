@@ -27,3 +27,6 @@ npm-debug.log*
 coverage/
 playwright-report/
 test-results/
+
+# 无头渲染的画廊图（由 npm run gallery 生成）
+out/
