@@ -3,10 +3,16 @@
  * 页面自身的配色也从令牌推导（pageOf），不另起一套常量。
  */
 import { drawGrid, fitCanvas, scaleToFit } from "../src/canvas.ts";
-import type { PixelGrid } from "../src/core/grid.ts";
-import { DEFAULT_LAYOUT } from "../src/core/layout.ts";
+import { PixelGrid } from "../src/core/grid.ts";
+import { DEFAULT_LAYOUT, horizonRow } from "../src/core/layout.ts";
 import { parsePalette } from "../src/core/raster.ts";
-import { type Cluster, clustersWidth, clusterWidth, renderStrip } from "../src/core/render.ts";
+import {
+  type Cluster,
+  clustersWidth,
+  clusterWidth,
+  paintClusters,
+  renderStrip,
+} from "../src/core/render.ts";
 import { Px, ROLE_NAMES } from "../src/core/roles.ts";
 import { SAMPLE_CLUSTERS, SHOWCASE_CLUSTERS } from "../src/core/samples.ts";
 import { TERRAIN_LABELS, TERRAIN_TYPES } from "../src/core/terrain/painters.ts";
@@ -67,9 +73,10 @@ function paint(
   return grid;
 }
 
-/** 页面配色：从草地主色朝白 / 黑推，文字用轮廓色（夜景用墙的受光色）。 */
+/** 页面配色：从天空主色朝白 / 黑推，文字用轮廓色（夜景用墙的受光色）。 */
 function pageOf(t: DesignTokens): Record<string, string> {
-  const grass = hexToRgb(t.color.grass);
+  const base = hexToRgb(t.color.sky);
+  const grass = base;
   const toward: Rgb = t.shading.night ? { r: 10, g: 13, b: 15 } : { r: 255, g: 253, b: 247 };
   const bg = mix(grass, toward, 0.92);
   const ink = hexToRgb(t.shading.night ? t.color.wall.light : t.color.outline);
@@ -107,13 +114,19 @@ function renderHero(brighten = 0): void {
 
 // ---------- 八类地貌 ----------
 
-const GRASS_ROLES: ReadonlySet<number> = new Set([Px.Grass, Px.GrassLight, Px.GrassDark]);
+const BG_ROLES: ReadonlySet<number> = new Set([
+  Px.Grass,
+  Px.GrassLight,
+  Px.GrassDark,
+  Px.Sky,
+  Px.SkyLow,
+]);
 
-/** 图案用到的颜色令牌（不含草地），按色号排序。 */
+/** 图案用到的颜色令牌（不含天空与草地这类背景色），按色号排序。 */
 export function rolesUsed(grid: PixelGrid): Array<{ px: number; count: number }> {
   const counts = new Map<number, number>();
   for (const v of grid.data) {
-    if (v === Px.Transparent || GRASS_ROLES.has(v)) continue;
+    if (v === Px.Transparent || BG_ROLES.has(v)) continue;
     counts.set(v, (counts.get(v) ?? 0) + 1);
   }
   return [...counts.entries()].map(([px, count]) => ({ px, count })).sort((a, b) => a.px - b.px);
@@ -142,8 +155,11 @@ function renderTypes(): void {
 
     const available = Math.max(120, card.clientWidth - 28);
     const scale = scaleToFit(clusterWidth(sample, LAYOUT), available, 1, 6);
-    const grid = paint(canvas, t, [sample], scale);
-    const used = rolesUsed(grid);
+    paint(canvas, t, [sample], scale);
+    // 令牌清单只看图案本身：在一张没有背景的网格上单独画一遍，云和星就不会混进来。
+    const bare = new PixelGrid(Math.max(1, clusterWidth(sample, LAYOUT)), LAYOUT.rows);
+    paintClusters(bare, [sample], 0, LAYOUT, { night: t.shading.night });
+    const used = rolesUsed(bare);
     const li = document.createElement("li");
     li.textContent = `${used.length} 色`;
     chips.append(li);
@@ -161,7 +177,9 @@ function renderTypes(): void {
 // ---------- 颜色令牌 ----------
 
 const COLOR_USE: Readonly<Record<ColorTokenKey, string>> = {
-  grass: "草地主色，整条的背景",
+  sky: "天空主色，上半部的背景",
+  skyLow: "地平线上两行的薄霭",
+  grass: "草地主色，下半部的地面",
   grassLight: "受光的草叶、灌木高光",
   grassDark: "土壤线、草簇、灌木、树篱",
   outline: "轮廓线、门、天线",
@@ -176,7 +194,7 @@ const COLOR_USE: Readonly<Record<ColorTokenKey, string>> = {
   "stone.light": "石材受光面、城齿",
   "stone.base": "石材本色：宫殿、城堡、高塔、巨构",
   "stone.shade": "石材背光面",
-  accent: "最亮的点缀：塔尖信标、天线灯",
+  accent: "最亮的点缀：塔尖信标、天线灯、云、星",
 };
 
 const PX_OF_KEY = new Map<ColorTokenKey, number>();
@@ -388,11 +406,15 @@ function renderLayout(): void {
   const rows: readonly (readonly [string, string])[] = [
     ["pixel.scale", `1 个逻辑像素 = ${t.pixel.scale} 个 CSS 像素`],
     ["rows", `${LAYOUT.rows} 行，整条高 ${LAYOUT.rows * t.pixel.scale} CSS 像素`],
+    [
+      "groundRows",
+      `地面占 ${LAYOUT.groundRows} 行（第 ${horizonRow(LAYOUT)}–${LAYOUT.soilRow} 行），上面 ${horizonRow(LAYOUT)} 行是天空`,
+    ],
     ["soilRow", `第 ${LAYOUT.soilRow} 行是土壤线，建筑踩在它上面`],
     ["maxRows", `建筑最多 ${LAYOUT.maxRows} 行（含屋顶与尖顶）`],
     ["columnWidth", `一根时间柱宽 ${LAYOUT.columnWidth} 逻辑像素`],
     ["clusterGap", `群落之间空 ${LAYOUT.clusterGap} 根柱`],
-    ["绘制单位", "色号网格（每格 0–16），上屏时按调色板换成颜色再整数倍放大"],
+    ["绘制单位", "色号网格（每格 0–18），上屏时按调色板换成颜色再整数倍放大"],
   ];
   byId("layout").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 }

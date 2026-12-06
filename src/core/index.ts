@@ -1,6 +1,12 @@
 export { drawText, GLYPH_HEIGHT, GLYPH_WIDTH, textWidth } from "./font.ts";
 export { PixelGrid } from "./grid.ts";
-export { DEFAULT_LAYOUT, groundRow, type Layout, topRow } from "./layout.ts";
+export {
+  DEFAULT_LAYOUT,
+  groundRow,
+  horizonRow,
+  type Layout,
+  topRow,
+} from "./layout.ts";
 export { parsePalette, rasterize } from "./raster.ts";
 export {
   type Cluster,

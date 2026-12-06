@@ -20,12 +20,14 @@ export const Px = {
   Stone: 14,
   StoneShade: 15,
   Accent: 16,
+  Sky: 17,
+  SkyLow: 18,
 } as const;
 
 export type RoleName = keyof typeof Px;
 
 /** 调色板长度（含透明位）。 */
-export const PALETTE_SIZE = 17;
+export const PALETTE_SIZE = 19;
 
 /** 不透明色号的个数。 */
 export const COLOR_COUNT = PALETTE_SIZE - 1;

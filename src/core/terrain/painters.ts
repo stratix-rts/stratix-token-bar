@@ -1,5 +1,5 @@
 import type { PixelGrid } from "../grid.ts";
-import { groundRow, type Layout, topRow } from "../layout.ts";
+import { groundRow, horizonRow, type Layout, topRow } from "../layout.ts";
 import { Px } from "../roles.ts";
 
 /** 8 类像素地貌。顺序即需求文档的映射表顺序。 */
@@ -93,14 +93,40 @@ function windowColor(opt: PaintOptions): number {
 
 // ---------- 草地 ----------
 
-/** 固定的像素草地基底：主色铺满，上部稀疏草点，地面一行更密，最下一行是土壤线。 */
-export function paintGrass(g: PixelGrid, layout: Layout): void {
+/**
+ * 背景：上半是天空，下半是草地。
+ *   天空    Sky；地平线上方两行是 SkyLow（薄霭，只做一级色阶，不做渐变）
+ *   地平线  一行 GrassDark，露几处主色
+ *   草地    Grass 主色 + 竖向草簇 + 贴地短草，最下一行是土壤线
+ * 白天有稀疏的云，夜里没有云、只有稀疏的星（都画在点缀色上）。
+ */
+export function paintGrass(
+  g: PixelGrid,
+  layout: Layout,
+  opt: PaintOptions = { night: false },
+): void {
   const ground = groundRow(layout);
-  g.fill(Px.Grass);
-  for (let y = 0; y <= layout.soilRow; y++) {
-    for (let x = 0; x < g.width; x++) {
+  const horizon = horizonRow(layout);
+  g.rect(0, 0, g.width, horizon, Px.Sky);
+  g.rect(0, Math.max(0, horizon - 2), g.width, Math.min(2, horizon), Px.SkyLow);
+  g.rect(0, horizon, g.width, layout.rows - horizon, Px.Grass);
+  for (let x = 0; x < g.width; x++) {
+    for (let y = 0; y <= layout.soilRow; y++) {
       const r = hash2(x, y) % 1000;
-      if (y === layout.soilRow) {
+      if (y < horizon) {
+        if (opt.night) {
+          // 星：只在天顶附近，贴着地平线的不画
+          if (r < 3 && y > 0 && y < horizon - 3) g.set(x, y, Px.Accent);
+        } else if (r < 5 && y > 1 && y < horizon - 3) {
+          // 云：两行的扁块
+          g.rect(x - 1, y, 4, 1, Px.Accent);
+          g.rect(x, y - 1, 2, 1, Px.Accent);
+        }
+      } else if (y === horizon) {
+        // 地平线：深绿为主，露几处主色
+        g.set(x, y, Px.GrassDark);
+        if (r < 100) g.set(x, y, Px.Grass);
+      } else if (y === layout.soilRow) {
         // 土壤线：深绿为主，露几处主色
         g.set(x, y, Px.GrassDark);
         if (r < 120) g.set(x, y, Px.Grass);
@@ -111,10 +137,10 @@ export function paintGrass(g: PixelGrid, layout: Layout): void {
         // 竖向的深色草簇（更像草，不像雪点）
         if (r < 20) {
           g.set(x, y, Px.GrassDark);
-          g.set(x, y + 1, Px.GrassDark);
-        } else if (r >= 994) {
+          if (y + 1 < ground) g.set(x, y + 1, Px.GrassDark);
+        } else if (r >= 994 && x + 1 < g.width) {
           g.set(x, y, Px.GrassLight);
-          if (x + 1 < g.width) g.set(x + 1, y, Px.GrassLight);
+          g.set(x + 1, y, Px.GrassLight);
         }
       }
     }

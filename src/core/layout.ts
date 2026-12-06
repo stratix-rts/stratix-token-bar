@@ -4,6 +4,8 @@ export interface Layout {
   rows: number;
   /** 土壤线所在行（建筑踩在它的上一行）。 */
   soilRow: number;
+  /** 地面（草地）占多少行；其余在上面的行都是天空。 */
+  groundRows: number;
   /** 建筑最多占多少行（含屋顶与尖顶）。 */
   maxRows: number;
   /** 一根时间柱的宽度（逻辑像素）。 */
@@ -15,6 +17,7 @@ export interface Layout {
 export const DEFAULT_LAYOUT: Layout = {
   rows: 20,
   soilRow: 19,
+  groundRows: 6,
   maxRows: 17,
   columnWidth: 4,
   clusterGap: 1,
@@ -23,6 +26,11 @@ export const DEFAULT_LAYOUT: Layout = {
 /** 建筑落地的最后一行。 */
 export function groundRow(layout: Layout): number {
   return layout.soilRow - 1;
+}
+
+/** 地平线所在行：这一行及其以下是地面，上面是天空。 */
+export function horizonRow(layout: Layout): number {
+  return layout.rows - layout.groundRows;
 }
 
 /** 高 h 行的建筑的顶行。 */

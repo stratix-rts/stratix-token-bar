@@ -74,7 +74,7 @@ export interface DesignTokens {
   pixel: PixelTokens;
 }
 
-/** 日间配色：低饱和清新 —— 草绿、奶油墙、陶土顶、暖灰石。 */
+/** 日间配色：低饱和清新 —— 雾蓝天、草绿、奶油墙、陶土顶、暖灰石。 */
 export const lightColorTokens: ColorTokens = {
   grass: "#6b9361",
   grassLight: "#8fb47a",
@@ -86,9 +86,11 @@ export const lightColorTokens: ColorTokens = {
   windowLit: "#f3d27e",
   stone: { light: "#e2ddd0", base: "#c3bdae", shade: "#958f83" },
   accent: "#f7f1da",
+  sky: "#9ec7dc",
+  skyLow: "#c6dde3",
 };
 
-/** 夜间配色：同一组色相整体压暗，窗户换暖光，点缀更亮。 */
+/** 夜间配色：同一组色相整体压暗，天换深蓝，窗户换暖光，点缀更亮。 */
 export const darkColorTokens: ColorTokens = {
   grass: "#2f4a3f",
   grassLight: "#44634f",
@@ -100,6 +102,8 @@ export const darkColorTokens: ColorTokens = {
   windowLit: "#ffd98a",
   stone: { light: "#a9adb3", base: "#868b93", shade: "#5c6169" },
   accent: "#fff3c4",
+  sky: "#1a2735",
+  skyLow: "#26384c",
 };
 
 /** 默认动效令牌：克制、偏快出慢收，不做弹跳。 */

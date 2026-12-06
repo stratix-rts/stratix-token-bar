@@ -12,7 +12,7 @@ export interface ShadeTokens {
  * 每个令牌对应调色板里的一个色号；图案层只引用色号，所以换主题 = 换这张表。
  */
 export interface ColorTokens {
-  /** 草地主色（整条背景）。 */
+  /** 草地主色（下半部的地面）。 */
   grass: string;
   /** 草点（受光的草叶）。 */
   grassLight: string;
@@ -30,11 +30,17 @@ export interface ColorTokens {
   windowLit: string;
   /** 石材（宫殿、城堡、高塔、巨构）。 */
   stone: ShadeTokens;
-  /** 最亮的点缀：塔尖、旗尖灯、天线灯。 */
+  /** 最亮的点缀：塔尖、旗尖灯、天线灯；白天是云，夜里是星。 */
   accent: string;
+  /** 天空主色（上半部的背景）。 */
+  sky: string;
+  /** 地平线上两行的薄霭，比天空略亮；只做色阶，不做渐变。 */
+  skyLow: string;
 }
 
 export type ColorTokenKey =
+  | "sky"
+  | "skyLow"
   | "grass"
   | "grassLight"
   | "grassDark"
@@ -70,6 +76,8 @@ export const PX_COLOR_KEY: Readonly<Record<number, ColorTokenKey>> = {
   [Px.Stone]: "stone.base",
   [Px.StoneShade]: "stone.shade",
   [Px.Accent]: "accent",
+  [Px.Sky]: "sky",
+  [Px.SkyLow]: "skyLow",
 };
 
 export const COLOR_TOKEN_KEYS: readonly ColorTokenKey[] = Object.values(PX_COLOR_KEY);

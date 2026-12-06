@@ -108,9 +108,12 @@ function sheet(tokens: DesignTokens): Raster {
   });
   y += 3 * cardH + 16;
 
-  label("PALETTE 0-9 A-G");
-  const sw = 100;
-  const gap = 15;
+  label(`PALETTE 1-${(paletteFromTokens(tokens.color).length - 1).toString(16).toUpperCase()}`);
+  const gap = 10;
+  const sw = Math.floor(
+    (WIDTH - MARGIN * 2 - gap * (paletteFromTokens(tokens.color).length - 2)) /
+      (paletteFromTokens(tokens.color).length - 1),
+  );
   paletteFromTokens(tokens.color).forEach((hex, i) => {
     if (i === 0) return;
     const sx = MARGIN + (i - 1) * (sw + gap);

@@ -50,7 +50,7 @@ export function paintClusters(
   return x;
 }
 
-/** 画一条完整的地貌条：草地基底 + 从 x0 起的群落。 */
+/** 画一条完整的地貌条：天空 + 草地基底 + 从 x0 起的群落。 */
 export function renderStrip(
   width: number,
   clusters: readonly Cluster[],
@@ -58,7 +58,7 @@ export function renderStrip(
   x0 = 0,
 ): PixelGrid {
   const g = new PixelGrid(width, ctx.layout.rows);
-  paintGrass(g, ctx.layout);
+  paintGrass(g, ctx.layout, ctx.opt);
   paintClusters(g, clusters, x0, ctx.layout, ctx.opt);
   return g;
 }
