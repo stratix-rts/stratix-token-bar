@@ -126,6 +126,7 @@ function drawBar(host: HTMLElement, scale: number, label: string): StreamView {
     grow: { duration: t.motion.grow.duration, ease: easings[t.motion.grow.easing] },
     peakTau: PEAK_TAU,
     floor: FLOOR,
+    parallax: t.motion.parallax,
   });
   const grid = new PixelGrid(width, LAYOUT.rows);
   paintStream(grid, view, LAYOUT, { night: t.shading.night });
@@ -143,6 +144,10 @@ function renderReadout(view: StreamView): void {
     ["滚动速度", `每秒 ${Math.round((LAYOUT.columnWidth * state.scale * 1000) / ms)} CSS 像素`],
     ["视窗峰值", `${Math.round(view.peak)} tokens`],
     ["最新一柱", `${lastValue} tokens → ${latest} 行`],
+    [
+      "背景视差",
+      `天空 ×${t.motion.parallax.sky} · 地面 ×${t.motion.parallax.ground}（相对地貌滚动速度）`,
+    ],
     ["生长", `${t.motion.grow.duration} ms · ${t.motion.grow.easing}`],
     ["状态", state.playing ? "播放中" : "已暂停"],
   ];

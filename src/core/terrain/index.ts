@@ -1,5 +1,6 @@
 export { type ClusterFeatures, classify, features, toRows } from "./classify.ts";
 export {
+  type BackgroundOffsets,
   PAINTERS,
   type Painter,
   type PaintOptions,

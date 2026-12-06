@@ -2,7 +2,13 @@ import type { PixelGrid } from "./grid.ts";
 import { DEFAULT_LAYOUT, type Layout } from "./layout.ts";
 import type { Cluster } from "./render.ts";
 import { classify, toRows } from "./terrain/classify.ts";
-import { PAINTERS, type PaintOptions, paintGrass, type TerrainType } from "./terrain/painters.ts";
+import {
+  type BackgroundOffsets,
+  PAINTERS,
+  type PaintOptions,
+  paintGrass,
+  type TerrainType,
+} from "./terrain/painters.ts";
 
 /**
  * 时序数据流 → 一条地貌条。
@@ -39,6 +45,10 @@ export interface ViewOptions {
    * 安静的时段就是空的，不铺矮地貌。0 表示只要大于 0 就画。
    */
   floor: number;
+  /**
+   * 背景视差：天空、地面相对地貌滚动速度的比例（0 = 钉在屏幕上，1 = 同速）。
+   */
+  parallax: Readonly<BackgroundOffsets>;
 }
 
 export interface PlacedCluster extends Cluster {
@@ -54,6 +64,10 @@ export interface StreamView {
   peak: number;
   /** 视窗里最大的一根柱子（没有数据时是 undefined）。 */
   top: StreamColumn | undefined;
+  /** 地貌累计滚过的距离（逻辑像素）。切时间尺度、清空数据时归零。 */
+  scroll: number;
+  /** 背景两层此刻的滚动偏移（逻辑像素），直接交给 paintGrass。 */
+  background: BackgroundOffsets;
 }
 
 /** 把目标行数按生长进度换算成当前行数；进度满了就是目标值。 */
@@ -69,6 +83,10 @@ export class TerrainStream {
   private first = 0;
   private peakValue = 0;
   private peakAt = 0;
+  /** 上一次 view() 的时刻：两次之间的时间差 × 滚动速度，累加成滚动距离。 */
+  private lastNow: number | undefined;
+  /** 地貌累计滚过的距离（逻辑像素），背景视差按它算。 */
+  private scroll = 0;
   /** 已经凑满柱子的窗口锁定的地貌类型：窗口滚出去之前不再改判。 */
   private readonly locked = new Map<number, TerrainType>();
   private readonly maxRows: number;
@@ -108,6 +126,8 @@ export class TerrainStream {
     this.first = 0;
     this.peakValue = 0;
     this.peakAt = 0;
+    this.lastNow = undefined;
+    this.scroll = 0;
     this.locked.clear();
   }
 
@@ -117,6 +137,15 @@ export class TerrainStream {
     const pxPerMs = columnWidth / Math.max(1, o.columnMs);
     const xOf = (at: number): number => o.width - (o.now - at) * pxPerMs;
     const wc = Math.max(1, o.windowColumns);
+
+    // 滚动距离：按真实经过的时间累加（不看帧率）；时间倒退说明是另一条时间线，从零重记
+    if (this.lastNow === undefined || o.now < this.lastNow) {
+      this.lastNow = o.now;
+      this.scroll = 0;
+    } else if (o.now > this.lastNow) {
+      this.scroll += (o.now - this.lastNow) * pxPerMs;
+      this.lastNow = o.now;
+    }
 
     // 峰值：视窗内的最大值；峰值滚出视窗后按时间常数缓动衰减
     let visibleMax = 0;
@@ -182,7 +211,16 @@ export class TerrainStream {
       });
     }
     clusters.sort((p, q) => p.x - q.x);
-    return { clusters, peak, top };
+    return {
+      clusters,
+      peak,
+      top,
+      scroll: this.scroll,
+      background: {
+        sky: this.scroll * Math.min(1, Math.max(0, o.parallax.sky)),
+        ground: this.scroll * Math.min(1, Math.max(0, o.parallax.ground)),
+      },
+    };
   }
 }
 
@@ -193,6 +231,6 @@ export function paintStream(
   layout: Layout = DEFAULT_LAYOUT,
   opt: PaintOptions = { night: false },
 ): void {
-  paintGrass(g, layout, opt);
+  paintGrass(g, layout, opt, view.background);
   for (const c of view.clusters) PAINTERS[c.type](g, c.x, c.heights, layout, opt, c.anchor);
 }

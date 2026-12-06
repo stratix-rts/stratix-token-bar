@@ -96,35 +96,57 @@ function windowColor(opt: PaintOptions): number {
 // ---------- 草地 ----------
 
 /**
- * 背景：上半是天空，下半是草地。
+ * 背景两层的滚动偏移（逻辑像素）。0 = 钉在屏幕上；和地貌滚得一样快 = 地貌的滚动距离。
+ * 越远的层偏移越小：天空慢、地面快、地貌最快，三层速度拉开才有纵深。
+ */
+export interface BackgroundOffsets {
+  sky: number;
+  ground: number;
+}
+
+/** 不动的背景：静态出图用。 */
+export const STILL_BACKGROUND: Readonly<BackgroundOffsets> = { sky: 0, ground: 0 };
+
+/**
+ * 背景：上半是天空，下半是草地，两层各自按 offsets 滚动（视差）。
+ * 纹理按"世界坐标"散列（屏幕 x + 这一层已滚过的距离）：同一朵云、同一簇草每一帧都长一样，
+ * 只是位置跟着层走，不会闪。
  *   天空    Sky；地平线上方两行是 SkyLow（薄霭，只做一级色阶，不做渐变）
+ *           白天有稀疏的云，夜里没有云、只有稀疏的星（都画在点缀色上）
  *   地平线  一行 GrassDark，露几处主色
- *   草地    Grass 主色 + 竖向草簇 + 贴地短草，最下一行是土壤线
- * 白天有稀疏的云，夜里没有云、只有稀疏的星（都画在点缀色上）。
+ *   草地    Grass 主色 + 受光的亮草 + 贴地短草，最下一行是土壤线
  */
 export function paintGrass(
   g: PixelGrid,
   layout: Layout,
   opt: PaintOptions = { night: false },
+  offsets: Readonly<BackgroundOffsets> = STILL_BACKGROUND,
 ): void {
   const ground = groundRow(layout);
   const horizon = horizonRow(layout);
   g.rect(0, 0, g.width, horizon, Px.Sky);
   g.rect(0, Math.max(0, horizon - 2), g.width, Math.min(2, horizon), Px.SkyLow);
   g.rect(0, horizon, g.width, layout.rows - horizon, Px.Grass);
-  for (let x = 0; x < g.width; x++) {
-    for (let y = 0; y <= layout.soilRow; y++) {
-      const r = hash2(x, y) % 1000;
-      if (y < horizon) {
-        if (opt.night) {
-          // 星：只在天顶附近，贴着地平线的不画
-          if (r < 3 && y > 0 && y < horizon - 3) g.set(x, y, Px.Accent);
-        } else if (r < 5 && y > 1 && y < horizon - 3) {
-          // 云：两行的扁块
-          g.rect(x - 1, y, 4, 1, Px.Accent);
-          g.rect(x, y - 1, 2, 1, Px.Accent);
-        }
-      } else if (y === horizon) {
+  // 偏移取整：逻辑像素只走整格，放大后才是干净的像素画
+  const skyX = Math.round(offsets.sky);
+  const groundX = Math.round(offsets.ground);
+  // 屏幕左边多扫几列：云最宽 4 格，种子还在屏幕外时右半截已经进了屏幕
+  const PAD = 4;
+  for (let x = -PAD; x < g.width; x++) {
+    for (let y = 0; y < horizon - 2; y++) {
+      const r = hash2(x + skyX, y) % 1000;
+      if (opt.night) {
+        // 星：只在天顶附近，贴着地平线的不画
+        if (r < 3 && y > 0 && y < horizon - 3) g.set(x, y, Px.Accent);
+      } else if (r < 5 && y > 1 && y < horizon - 3) {
+        // 云：两行的扁块
+        g.rect(x - 1, y, 4, 1, Px.Accent);
+        g.rect(x, y - 1, 2, 1, Px.Accent);
+      }
+    }
+    for (let y = horizon; y <= layout.soilRow; y++) {
+      const r = hash2(x + groundX, y) % 1000;
+      if (y === horizon) {
         // 地平线：深绿为主，露几处主色
         g.set(x, y, Px.GrassDark);
         if (r < 100) g.set(x, y, Px.Grass);
@@ -135,7 +157,7 @@ export function paintGrass(
       } else if (y === ground && r < 300) {
         // 地面一行：贴地的短草
         g.set(x, y, Px.GrassLight);
-      } else if (y < layout.soilRow - 1 && r >= 994 && x + 1 < g.width) {
+      } else if (y < layout.soilRow - 1 && r >= 994) {
         // 稀疏的受光亮草。地面上不画深色草簇 —— 矮地貌（灌木、花园）就贴着这片地面，
         // 深色草簇会和它们混成一片。
         g.set(x, y, Px.GrassLight);

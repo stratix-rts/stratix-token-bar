@@ -36,6 +36,11 @@ export interface MotionTokens {
   rescale: StepTokens;
   /** 实时模式向左滚动的速度（逻辑像素 / 秒）。 */
   scrollPixelsPerSecond: number;
+  /**
+   * 背景视差：天空、地面各自相对地貌滚动速度的比例。0 = 钉在屏幕上，1 = 同速。
+   * 天空最远所以最慢，地面近一些，地貌（内容）最快。
+   */
+  parallax: { sky: number; ground: number };
   /** 峰值闪烁：一个周期多长、切几帧。 */
   twinkle: { period: number; frames: number };
   /** 悬浮提亮 / 取消提亮。 */
@@ -111,6 +116,7 @@ export const defaultMotionTokens: MotionTokens = {
   grow: { duration: 650, easing: "outCubic" },
   rescale: { duration: 380, easing: "outCubic" },
   scrollPixelsPerSecond: DEFAULT_LAYOUT.columnWidth,
+  parallax: { sky: 0.2, ground: 0.5 },
   twinkle: { period: 1400, frames: 4 },
   hover: { duration: 120, easing: "outQuad" },
   lockFlash: { duration: 220, easing: "inOutQuad" },
