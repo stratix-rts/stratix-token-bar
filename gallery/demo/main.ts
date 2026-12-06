@@ -31,17 +31,28 @@ const LAYOUT = DEFAULT_LAYOUT;
 /** 每多少根柱判一次地貌类型。 */
 const WINDOW_COLUMNS = 10;
 /** 峰值离开视窗后的衰减时间常数（ms）。 */
+/** 空地阈值：柱子的值不到峰值的这个比例时留空（露出草地）。 */
+const FLOOR = 0.04;
 const PEAK_TAU = 8000;
 /** 5 档时间尺度：一根柱子代表多长时间。 */
 const TIERS = [150, 300, 600, 1500, 3000] as const;
 /** 放大条固定用这个倍率。 */
-const ZOOM_SCALE = 6;
+const ZOOM_SCALE = Math.max(
+  1,
+  Math.min(12, Number(new URLSearchParams(location.search).get("zoom")) || 6),
+);
 
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** 地址栏 ?scenario= 指定数据场景（方便分享某个场景的画面）。 */
+function scenarioParam(): Scenario {
+  const v = new URLSearchParams(location.search).get("scenario");
+  return SCENARIOS.includes(v as Scenario) ? (v as Scenario) : "mixed";
+}
+
 const state = {
   playing: !reducedMotion,
   tier: 1,
-  scenario: "mixed" as Scenario,
+  scenario: scenarioParam(),
   theme: initialTheme() as ThemeName,
   scale: 2,
   brighten: 0,
@@ -114,6 +125,7 @@ function drawBar(host: HTMLElement, scale: number, label: string): StreamView {
     windowColumns: WINDOW_COLUMNS,
     grow: { duration: t.motion.grow.duration, ease: easings[t.motion.grow.easing] },
     peakTau: PEAK_TAU,
+    floor: FLOOR,
   });
   const grid = new PixelGrid(width, LAYOUT.rows);
   paintStream(grid, view, LAYOUT, { night: t.shading.night });
@@ -192,6 +204,7 @@ byId<HTMLSelectElement>("tier").addEventListener("change", (e) => {
 });
 
 const scenarioSelect = byId<HTMLSelectElement>("scenario");
+scenarioSelect.value = state.scenario;
 scenarioSelect.innerHTML = SCENARIOS.map(
   (s) => `<option value="${s}">${SCENARIO_LABELS[s]}</option>`,
 ).join("");

@@ -2,7 +2,7 @@ import type { PixelGrid } from "./grid.ts";
 import { DEFAULT_LAYOUT, type Layout } from "./layout.ts";
 import type { Cluster } from "./render.ts";
 import { classify, toRows } from "./terrain/classify.ts";
-import { PAINTERS, type PaintOptions, paintGrass } from "./terrain/painters.ts";
+import { PAINTERS, type PaintOptions, paintGrass, type TerrainType } from "./terrain/painters.ts";
 
 /**
  * 时序数据流 → 一条地貌条。
@@ -32,13 +32,20 @@ export interface ViewOptions {
   /** 每多少根柱判一次地貌类型。窗口按柱子的序号对齐，滚动时不会漂。 */
   windowColumns: number;
   grow: GrowStep;
-  /** 峰值的衰减时间常数（ms）：峰值离开视窗后按它慢慢降下来；0 表示不衰减。 */
+  /** 峰值离开视窗后的衰减时间常数（ms）：峰值离开视窗后按它慢慢降下来；0 表示不衰减。 */
   peakTau: number;
+  /**
+   * 空地阈值：柱子的值低于 峰值 × 这个比例时，什么都不画，露出草地。
+   * 安静的时段就是空的，不铺矮地貌。0 表示只要大于 0 就画。
+   */
+  floor: number;
 }
 
 export interface PlacedCluster extends Cluster {
   /** 左边缘的逻辑像素 x。 */
   x: number;
+  /** heights[0] 的绝对柱序号：纹理按它排布，滚动时才不会闪。 */
+  anchor: number;
 }
 
 export interface StreamView {
@@ -62,6 +69,8 @@ export class TerrainStream {
   private first = 0;
   private peakValue = 0;
   private peakAt = 0;
+  /** 已经凑满柱子的窗口锁定的地貌类型：窗口滚出去之前不再改判。 */
+  private readonly locked = new Map<number, TerrainType>();
   private readonly maxRows: number;
 
   constructor(private readonly layout: Layout = DEFAULT_LAYOUT) {
@@ -99,6 +108,7 @@ export class TerrainStream {
     this.first = 0;
     this.peakValue = 0;
     this.peakAt = 0;
+    this.locked.clear();
   }
 
   /** 算出某一时刻、某个宽度的视窗里要画的群落。纯计算，可以每帧调用。 */
@@ -106,6 +116,7 @@ export class TerrainStream {
     const { columnWidth } = this.layout;
     const pxPerMs = columnWidth / Math.max(1, o.columnMs);
     const xOf = (at: number): number => o.width - (o.now - at) * pxPerMs;
+    const wc = Math.max(1, o.windowColumns);
 
     // 峰值：视窗内的最大值；峰值滚出视窗后按时间常数缓动衰减
     let visibleMax = 0;
@@ -126,28 +137,51 @@ export class TerrainStream {
       this.peakAt = o.now;
     }
 
-    const windows = new Map<number, StreamColumn[]>();
+    // 按绝对柱序号分窗口；anchor 是窗口里第一根柱子的绝对序号
+    interface Win {
+      anchor: number;
+      items: StreamColumn[];
+    }
+    const windows = new Map<number, Win>();
     this.columns.forEach((c, i) => {
       if (xOf(c.at) < -columnWidth) return;
-      const k = Math.floor((this.first + i) / Math.max(1, o.windowColumns));
-      const list = windows.get(k);
-      if (list) list.push(c);
-      else windows.set(k, [c]);
+      const index = this.first + i;
+      const k = Math.floor(index / wc);
+      const w = windows.get(k);
+      if (w) w.items.push(c);
+      else windows.set(k, { anchor: k * wc, items: [c] });
     });
+    for (const k of this.locked.keys()) if (!windows.has(k)) this.locked.delete(k);
 
+    const isLow = (t: TerrainType): boolean => t === "shrub" || t === "garden";
     const clusters: PlacedCluster[] = [];
-    for (const list of windows.values()) {
-      const head = list[0];
+    for (const [k, w] of windows) {
+      const head = w.items[0];
       if (!head) continue;
-      const values = list.map((c) => c.value);
-      const targets = toRows(values, peak, 0, this.maxRows);
+      const values = w.items.map((c) => c.value);
+
+      // 地貌类型：窗口凑满柱子之前可以改判（矮地貌之间不来回跳），
+      // 凑满以后锁定 —— 否则峰值柱滚出视窗时，整片会突然换成另一种建筑。
+      const fresh = classify(values, peak);
+      const held = this.locked.get(k);
+      const full = w.anchor + wc <= this.first + this.columns.length;
+      let type = fresh;
+      if (held !== undefined && (full || (isLow(held) && isLow(fresh)))) type = held;
+      this.locked.set(k, type);
+
+      const rows = toRows(values, peak, 0, this.maxRows);
+      // 空地阈值：值不到峰值一小截的柱子留空
+      for (let j = 0; j < rows.length; j++) {
+        if (o.floor > 0 && (values[j] ?? 0) < o.floor * peak) rows[j] = 0;
+      }
       clusters.push({
-        type: classify(values, peak),
-        heights: list.map((c, j) => growRows(targets[j] ?? 0, o.now - c.at, o.grow)),
+        type,
+        heights: w.items.map((c, j) => growRows(rows[j] ?? 0, o.now - c.at, o.grow)),
         x: Math.floor(xOf(head.at)),
+        anchor: w.anchor,
       });
     }
-    clusters.sort((a, b) => a.x - b.x);
+    clusters.sort((p, q) => p.x - q.x);
     return { clusters, peak, top };
   }
 }
@@ -160,5 +194,5 @@ export function paintStream(
   opt: PaintOptions = { night: false },
 ): void {
   paintGrass(g, layout, opt);
-  for (const c of view.clusters) PAINTERS[c.type](g, c.x, c.heights, layout, opt);
+  for (const c of view.clusters) PAINTERS[c.type](g, c.x, c.heights, layout, opt, c.anchor);
 }

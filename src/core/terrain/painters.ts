@@ -47,6 +47,8 @@ export type Painter = (
   heights: readonly number[],
   layout: Layout,
   opt: PaintOptions,
+  /** heights[0] 的绝对柱序号：纹理按它排布，滚动时才不会闪。 */
+  anchor?: number,
 ) => void;
 
 interface Material {
@@ -146,24 +148,35 @@ export function paintGrass(
 // ---------- 1. 灌木 / 篱笆 / 小哨站 ----------
 
 /**
- * 灌木（画在 paintShrub 里）：占满柱宽（4 格），高度就是数据，2…5 行。
- * 整体受光（比草地亮），右侧一格背光，右缘一竖轮廓线；高的灌木收圆顶、点几朵花。
- *   5 行    4 行    3 行    2 行
- *   .LLD    .LLD    LLLD    LLLD
- *   LLDo    LLDo    LLDo    LLDo
- *   LFDo    LLDo    LFDo    LFDo
- *   LFDo    LFDo    LDDo
- *   LDDo    LDDo
+ * 低地貌都画成"连续剪影"：相邻的柱子连成一整片，深色轮廓线只画在整片的上沿和右缘，
+ * 台阶的立面才露背光。纹理一律按柱子的绝对序号（anchor + i）排布，不按屏幕 x ——
+ * 滚动的时候它们跟着内容走，不会闪。
+ *
+ * 灌木：比草地亮的绿色灌木丛，上沿一道轮廓线，右缘背光 + 轮廓；每根柱子一朵花。
+ * 篱笆：两行高的木篱笆，每根柱子一根桩（轮廓色），桩之间是受光的横杆。
+ * 小哨站：灌木丛里最高的那根柱子换成带屋顶的小屋。
  */
 
-/** 篱笆：两行高的矮篱笆（空柱）。木色（夜景下轮廓色会沉进背景，不能当结构色），桩尖是轮廓色。 */
-function fence(g: PixelGrid, x: number, layout: Layout): void {
+/** 右邻的行数（不存在就是 0）。 */
+function rightRows(heights: readonly number[], i: number): number {
+  return heights[i + 1] ?? 0;
+}
+
+/** 右缘露出来的最后一行（含）：右邻更矮或是空的，从上到右邻的顶为止。 */
+function sideEnd(heights: readonly number[], i: number, ground: number): number {
+  return Math.min(ground, ground - rightRows(heights, i));
+}
+
+function fence(g: PixelGrid, x: number, layout: Layout, open: boolean): void {
   const ground = groundRow(layout);
-  for (let i = 0; i < layout.columnWidth; i += 2) {
-    const px = x + i;
-    g.set(px, ground - 1, Px.Outline);
-    g.set(px, ground, Px.Wall);
-    g.set(px + 1, ground - 1, Px.WallLight);
+  // 桩：轮廓色，两行高；横杆：受光的木色
+  g.rect(x + 1, ground - 1, layout.columnWidth - 1, 2, Px.WallLight);
+  g.set(x, ground - 1, Px.Outline);
+  g.set(x, ground, Px.Outline);
+  if (open) {
+    // 片的末端：横杆收一道轮廓
+    g.set(x + layout.columnWidth - 1, ground - 1, Px.Outline);
+    g.set(x + layout.columnWidth - 1, ground, Px.Outline);
   }
 }
 
@@ -184,8 +197,10 @@ export const paintShrub = (
   heights: readonly number[],
   layout: Layout,
   opt: PaintOptions,
-): void => {
+  anchor = 0,
+) => {
   const ground = groundRow(layout);
+  const w = layout.columnWidth;
   let maxI = -1;
   let maxH = 0;
   let count = 0;
@@ -199,47 +214,55 @@ export const paintShrub = (
     }
   });
   heights.forEach((h, i) => {
-    const x = x0 + i * layout.columnWidth;
-    if (h <= 0) {
-      fence(g, x, layout);
+    const x = x0 + i * w;
+    // 空柱：什么都不画，露出草地（安静时段就是空的）
+    if (h <= 0) return;
+    // 1 行：篱笆；2 行以上：灌木
+    if (h === 1) {
+      fence(g, x, layout, rightRows(heights, i) < 1);
       return;
     }
     if (i === maxI && count >= 2 && maxH >= 3) {
       hut(g, x, layout, opt);
       return;
     }
-    // 高度就是数据：2…5 行，不做统一的最小高度
-    const rows = Math.max(2, Math.min(5, h));
-    const top = ground - rows + 1;
-    // 受光的灌木比草地亮：整体是亮绿，背光的右侧一格是暗绿，最右一竖是轮廓线。
-    // 这样矮地貌在草地上是"亮点"，不会沉进草地。
-    g.rect(x, top, 3, rows, Px.GrassLight);
-    g.rect(x + 2, top + 1, 1, rows - 1, Px.GrassDark);
-    for (let y = top; y <= ground; y++) g.set(x + 3, y, Px.Outline);
-    if (rows >= 4) {
-      // 高灌木收圆顶：左上角让回草地
+    const rows = Math.min(5, h);
+    // 轮廓行在上，灌木体是 rows 行受光的绿
+    const top = ground - rows;
+    g.rect(x, top + 1, w, rows, Px.GrassLight);
+    g.rect(x, top, w, 1, Px.Outline);
+    if (rows >= 4 && (heights[i - 1] ?? 0) < rows) {
+      // 高灌木左上角收圆
       g.set(x, top, Px.Grass);
     }
-    // 花：高灌木上点两朵，矮灌木点一朵
-    g.set(x + 2, top + 1, FLOWERS[hash2(x, rows) % 3] ?? Px.Roof);
-    if (rows >= 4) g.set(x + 2, top + 3, FLOWERS[hash2(x + 7, rows) % 3] ?? Px.WindowLit);
+    const end = sideEnd(heights, i, ground);
+    if (end >= top + 1) {
+      // 右缘露出来：一格背光 + 一竖轮廓线
+      g.rect(x + 2, top + 1, 1, end - top, Px.GrassDark);
+      g.rect(x + 3, top + 1, 1, end - top, Px.Outline);
+    }
+    // 花：每根柱子一朵，颜色按柱子的绝对序号轮换（滚动时跟着柱子走）
+    g.set(x + 1, top + 1, FLOWERS[(anchor + i) % 3] ?? Px.Roof);
   });
 };
 
 // ---------- 2. 草坪花园 ----------
 
 /**
- * 草坪花园：最下一行是浅褐色的苗床（每隔 4 格一道深色圃边），上面是树篱，
- * 每 3 格一丛花（两格宽），开在树篱顶上再高一行；三行以上的再往上开一朵。
- * 三根柱以上的花园正中立一座小喷泉：石槽 + 点缀色的水柱。
+ * 草坪花园（连续剪影）：底下是一条浅褐色的苗床，上面是深绿的树篱，树篱上沿一道轮廓线，
+ * 每隔一根柱子在轮廓线上开一丛两格宽的花；相邻的柱子连成整片，背光和轮廓只画在露出的右缘。
+ * 三根柱以上的花园在最高的柱子上立一座小喷泉：石槽 + 点缀色的水柱。
  */
 export const paintGarden = (
   g: PixelGrid,
   x0: number,
   heights: readonly number[],
   layout: Layout,
-): void => {
+  _opt?: PaintOptions,
+  anchor = 0,
+) => {
   const ground = groundRow(layout);
+  const w = layout.columnWidth;
   let maxI = -1;
   let maxH = 0;
   let count = 0;
@@ -252,33 +275,31 @@ export const paintGarden = (
       }
     }
   });
-  let k = 0;
   heights.forEach((h, i) => {
     if (h <= 0) return;
-    for (let c = 0; c < layout.columnWidth; c++) {
-      const x = x0 + i * layout.columnWidth + c;
-      const top = ground - h + 1;
-      // 苗床 + 圃边
-      g.set(x, ground, Px.WallShade);
-      if (x % 4 === 0) g.set(x, ground, Px.Outline);
-      // 树篱
-      for (let y = top; y <= ground - 1; y++) {
-        g.set(x, y, Px.GrassDark);
-        if (y < ground - 1 && x % 3 === 0) g.set(x, y, Px.GrassLight);
-      }
-      // 花：每 3 格一丛，每丛两格宽；三行以上的再往上开一朵
-      if (x % 3 === 1) {
-        const bloom = FLOWERS[Math.floor(k / 6) % 3] ?? Px.Roof;
-        const by = top - 1;
-        g.set(x, by, bloom);
-        if (c + 1 < layout.columnWidth) g.set(x + 1, by, bloom);
-        if (h >= 3) g.set(x, by - 1, bloom);
-      }
-      k++;
+    const x = x0 + i * w;
+    const open = rightRows(heights, i) < 1;
+    // 苗床：连续的一条，片头受光，片尾收轮廓
+    g.rect(x, ground, w, 1, Px.WallShade);
+    if ((heights[i - 1] ?? 0) < 1) g.set(x, ground, Px.Wall);
+    if (open) g.set(x + 3, ground, Px.Outline);
+    // 树篱：上沿轮廓线，下面是深绿
+    const top = ground - h + 1;
+    if (h >= 2) {
+      g.rect(x, top + 1, w, ground - top - 1, Px.GrassDark);
+      g.rect(x, top, w, 1, Px.Outline);
+      const end = Math.min(ground - 1, sideEnd(heights, i, ground));
+      if (end >= top + 1) g.rect(x + 3, top + 1, 1, end - top, Px.Outline);
+    }
+    // 花：每隔一根柱子一丛，两格宽；开在树篱上沿（只有苗床的就开在苗床上方）
+    if ((anchor + i) % 2 === 0) {
+      const bloom = FLOWERS[Math.floor((anchor + i) / 2) % 3] ?? Px.Roof;
+      g.set(x + 1, top, bloom);
+      g.set(x + 2, top, bloom);
     }
   });
   if (count >= 3 && maxI >= 0) {
-    const fx = x0 + maxI * layout.columnWidth + 1;
+    const fx = x0 + maxI * w + 1;
     g.rect(fx, ground, 3, 1, Px.Stone);
     g.set(fx, ground, Px.StoneLight);
     g.set(fx + 1, ground - 1, Px.Accent);
@@ -625,12 +646,12 @@ export const paintMega = (
   heights: readonly number[],
   layout: Layout,
   opt: PaintOptions,
+  anchor = 0,
 ): void => {
   const ground = groundRow(layout);
   const cw = layout.columnWidth;
   const n = heights.length;
   let i = 0;
-  let b = 0;
   while (i < n) {
     let j = i;
     while (j + 1 < n && heights[j + 1] === heights[i] && j - i < 2) j++;
@@ -639,7 +660,7 @@ export const paintMega = (
       const x = x0 + i * cw;
       const w = (j - i + 1) * cw;
       const top = topRow(layout, h);
-      if (b % 2 === 0 && top - 3 >= 0) {
+      if ((anchor + i) % 2 === 0 && top - 3 >= 0) {
         g.set(x + 2, top - 1, Px.Outline);
         g.set(x + 2, top - 2, Px.Outline);
         g.set(x + 2, top - 3, Px.Accent);
@@ -650,13 +671,13 @@ export const paintMega = (
       g.set(x + w - 4, top, Px.StoneShade);
       for (let y = top + 3; y <= ground - 1; y += 2) {
         for (let cx = x + 2; cx <= x + w - 2; cx += 2) {
-          const lit = opt.night && hash2(cx, y) % 4 === 0;
+          // 亮窗按"离群落左边缘的像素 + 绝对柱序号"散列：跟着楼走，滚动时不闪
+          const lit = opt.night && hash2(anchor * cw + (cx - x0), y) % 4 === 0;
           g.set(cx, y, lit ? Px.WindowLit : Px.Window);
         }
       }
     }
     i = j + 1;
-    b++;
   }
 };
 
