@@ -133,15 +133,11 @@ export function paintGrass(
       } else if (y === ground && r < 300) {
         // 地面一行：贴地的短草
         g.set(x, y, Px.GrassLight);
-      } else if (y < layout.soilRow - 1) {
-        // 竖向的深色草簇（更像草，不像雪点）
-        if (r < 20) {
-          g.set(x, y, Px.GrassDark);
-          if (y + 1 < ground) g.set(x, y + 1, Px.GrassDark);
-        } else if (r >= 994 && x + 1 < g.width) {
-          g.set(x, y, Px.GrassLight);
-          g.set(x + 1, y, Px.GrassLight);
-        }
+      } else if (y < layout.soilRow - 1 && r >= 994 && x + 1 < g.width) {
+        // 稀疏的受光亮草。地面上不画深色草簇 —— 矮地貌（灌木、花园）就贴着这片地面，
+        // 深色草簇会和它们混成一片。
+        g.set(x, y, Px.GrassLight);
+        g.set(x + 1, y, Px.GrassLight);
       }
     }
   }
@@ -150,51 +146,36 @@ export function paintGrass(
 // ---------- 1. 灌木 / 篱笆 / 小哨站 ----------
 
 /**
- * 灌木：占满柱宽（4 格）。矮的像修剪过的树篱，高的收成圆顶。
- *   4 行    3 行    2 行
- *   .DD.    DDDD    DDDD
- *   LDDD    LDDD    DDDo
- *   LDDD    DDDo
- *   DDDo
+ * 灌木（画在 paintShrub 里）：占满柱宽（4 格），高度就是数据，2…5 行。
+ * 整体受光（比草地亮），右侧一格背光，右缘一竖轮廓线；高的灌木收圆顶、点几朵花。
+ *   5 行    4 行    3 行    2 行
+ *   .LLD    .LLD    LLLD    LLLD
+ *   LLDo    LLDo    LLDo    LLDo
+ *   LFDo    LLDo    LFDo    LFDo
+ *   LFDo    LFDo    LDDo
+ *   LDDo    LDDo
  */
-function bush(g: PixelGrid, x: number, h: number, layout: Layout): void {
-  const ground = groundRow(layout);
-  // 高度就是数据：2…5 行，不做统一的最小高度
-  const rows = Math.max(2, Math.min(5, h));
-  const top = ground - rows + 1;
-  for (let y = top; y <= ground; y++) g.rect(x, y, 4, 1, Px.GrassDark);
-  if (rows >= 4) {
-    g.set(x, top, Px.Grass);
-    g.set(x + 3, top, Px.Grass);
-    g.set(x + 3, top + 1, Px.Grass);
-    g.set(x + 1, top + 1, Px.GrassLight);
-    g.set(x, top + 2, Px.GrassLight);
-    g.set(x + 1, top + 2, Px.GrassLight);
-  } else {
-    g.set(x + 1, top, Px.GrassLight);
-  }
-  g.set(x, top + 1, Px.GrassLight);
-  // 右缘与底角的轮廓
-  g.set(x + 3, ground, Px.Outline);
-  g.set(x + 3, ground - 1, Px.Outline);
-}
-/** 篱笆：立柱 + 横杆，木色（夜景下轮廓色会沉进背景，不能当结构色）。 */
+
+/** 篱笆：两行高的矮篱笆（空柱）。木色（夜景下轮廓色会沉进背景，不能当结构色），桩尖是轮廓色。 */
 function fence(g: PixelGrid, x: number, layout: Layout): void {
   const ground = groundRow(layout);
   for (let i = 0; i < layout.columnWidth; i += 2) {
-    g.set(x + i, ground - 1, Px.WallShade);
-    g.set(x + i, ground, Px.WallShade);
-    g.set(x + i + 1, ground, Px.WallShade);
+    const px = x + i;
+    g.set(px, ground - 1, Px.Outline);
+    g.set(px, ground, Px.Wall);
+    g.set(px + 1, ground - 1, Px.WallLight);
   }
 }
 
-function hut(g: PixelGrid, x: number, layout: Layout): void {
+function hut(g: PixelGrid, x: number, layout: Layout, opt: PaintOptions): void {
   const ground = groundRow(layout);
   const w = layout.columnWidth;
   band(g, x, ground - 2, w, ROOF);
   wall(g, x, ground - 1, w, 2, WALL);
   g.set(x + 2, ground - 1, Px.Outline);
   g.set(x + 2, ground, Px.Outline);
+  // 夜里门边的窗亮着
+  if (opt.night) g.set(x + 1, ground - 1, Px.WindowLit);
 }
 
 export const paintShrub = (
@@ -202,7 +183,9 @@ export const paintShrub = (
   x0: number,
   heights: readonly number[],
   layout: Layout,
+  opt: PaintOptions,
 ): void => {
+  const ground = groundRow(layout);
   let maxI = -1;
   let maxH = 0;
   let count = 0;
@@ -217,14 +200,39 @@ export const paintShrub = (
   });
   heights.forEach((h, i) => {
     const x = x0 + i * layout.columnWidth;
-    if (h <= 0) fence(g, x, layout);
-    else if (i === maxI && count >= 2 && maxH >= 3) hut(g, x, layout);
-    else bush(g, x, h, layout);
+    if (h <= 0) {
+      fence(g, x, layout);
+      return;
+    }
+    if (i === maxI && count >= 2 && maxH >= 3) {
+      hut(g, x, layout, opt);
+      return;
+    }
+    // 高度就是数据：2…5 行，不做统一的最小高度
+    const rows = Math.max(2, Math.min(5, h));
+    const top = ground - rows + 1;
+    // 受光的灌木比草地亮：整体是亮绿，背光的右侧一格是暗绿，最右一竖是轮廓线。
+    // 这样矮地貌在草地上是"亮点"，不会沉进草地。
+    g.rect(x, top, 3, rows, Px.GrassLight);
+    g.rect(x + 2, top + 1, 1, rows - 1, Px.GrassDark);
+    for (let y = top; y <= ground; y++) g.set(x + 3, y, Px.Outline);
+    if (rows >= 4) {
+      // 高灌木收圆顶：左上角让回草地
+      g.set(x, top, Px.Grass);
+    }
+    // 花：高灌木上点两朵，矮灌木点一朵
+    g.set(x + 2, top + 1, FLOWERS[hash2(x, rows) % 3] ?? Px.Roof);
+    if (rows >= 4) g.set(x + 2, top + 3, FLOWERS[hash2(x + 7, rows) % 3] ?? Px.WindowLit);
   });
 };
 
 // ---------- 2. 草坪花园 ----------
 
+/**
+ * 草坪花园：最下一行是浅褐色的苗床（每隔 4 格一道深色圃边），上面是树篱，
+ * 每 3 格一丛花（两格宽），开在树篱顶上再高一行；三行以上的再往上开一朵。
+ * 三根柱以上的花园正中立一座小喷泉：石槽 + 点缀色的水柱。
+ */
 export const paintGarden = (
   g: PixelGrid,
   x0: number,
@@ -232,22 +240,50 @@ export const paintGarden = (
   layout: Layout,
 ): void => {
   const ground = groundRow(layout);
+  let maxI = -1;
+  let maxH = 0;
+  let count = 0;
+  heights.forEach((h, i) => {
+    if (h > 0) {
+      count++;
+      if (h > maxH) {
+        maxH = h;
+        maxI = i;
+      }
+    }
+  });
   let k = 0;
   heights.forEach((h, i) => {
     if (h <= 0) return;
     for (let c = 0; c < layout.columnWidth; c++) {
       const x = x0 + i * layout.columnWidth + c;
-      // 花圃：最下一行是深色苗床，上面是树篱；每 4 像素一朵花，花色轮换
-      g.set(x, ground, Px.GrassDark);
-      if (x % 4 === 3) g.set(x, ground, Px.GrassLight);
-      for (let y = ground - (h - 1); y <= ground - 1; y++) {
+      const top = ground - h + 1;
+      // 苗床 + 圃边
+      g.set(x, ground, Px.WallShade);
+      if (x % 4 === 0) g.set(x, ground, Px.Outline);
+      // 树篱
+      for (let y = top; y <= ground - 1; y++) {
         g.set(x, y, Px.GrassDark);
         if (y < ground - 1 && x % 3 === 0) g.set(x, y, Px.GrassLight);
       }
-      if (x % 4 === 1) g.set(x, ground - (h >= 2 ? 1 : 0), FLOWERS[(k >> 2) % 3] ?? Px.Roof);
+      // 花：每 3 格一丛，每丛两格宽；三行以上的再往上开一朵
+      if (x % 3 === 1) {
+        const bloom = FLOWERS[Math.floor(k / 6) % 3] ?? Px.Roof;
+        const by = top - 1;
+        g.set(x, by, bloom);
+        if (c + 1 < layout.columnWidth) g.set(x + 1, by, bloom);
+        if (h >= 3) g.set(x, by - 1, bloom);
+      }
       k++;
     }
   });
+  if (count >= 3 && maxI >= 0) {
+    const fx = x0 + maxI * layout.columnWidth + 1;
+    g.rect(fx, ground, 3, 1, Px.Stone);
+    g.set(fx, ground, Px.StoneLight);
+    g.set(fx + 1, ground - 1, Px.Accent);
+    g.set(fx + 1, ground - 2, Px.Accent);
+  }
 };
 
 // ---------- 3. 像素排屋 / 4. 工坊群落 ----------
