@@ -15,7 +15,9 @@
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "gallery": "node tools/render-gallery.ts"
+    "gallery": "node tools/render-gallery.ts",
+    "build:demo": "vite build",
+    "publish:demo": "bash tools/publish-demo.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

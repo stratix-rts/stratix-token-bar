@@ -39,6 +39,10 @@
 .box {
   position: relative;
 }
+/* display: grid 会盖掉浏览器给 [hidden] 的 display: none，隐藏时要显式收掉，否则留一个空框 */
+.col-tip[hidden] {
+  display: none;
+}
 .col-tip {
   position: absolute;
   z-index: 3;
