@@ -22,7 +22,8 @@ import { Raster } from "./sheet.ts";
  *   node tools/render-gallery.ts   →  out/gallery-<theme>.png
  */
 const WIDTH = 1920;
-const HEIGHT = 800;
+// 头部（标题 + 1x/2x 通栏）约 240，三类行 × 250，调色板行约 130。
+const HEIGHT = 1160;
 const EN: readonly string[] = [
   "SHRUB + FENCE",
   "GARDEN",
