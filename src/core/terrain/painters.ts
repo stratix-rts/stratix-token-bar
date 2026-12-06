@@ -2,10 +2,9 @@ import type { PixelGrid } from "../grid.ts";
 import { groundRow, horizonRow, type Layout, topRow } from "../layout.ts";
 import { Px } from "../roles.ts";
 
-/** 8 类像素地貌。顺序即需求文档的映射表顺序。 */
+/** 7 类像素地貌（灌木和花园合成了一种矮地貌）。 */
 export type TerrainType =
   | "shrub"
-  | "garden"
   | "rowhouses"
   | "workshop"
   | "palace"
@@ -15,7 +14,6 @@ export type TerrainType =
 
 export const TERRAIN_TYPES: readonly TerrainType[] = [
   "shrub",
-  "garden",
   "rowhouses",
   "workshop",
   "palace",
@@ -25,8 +23,7 @@ export const TERRAIN_TYPES: readonly TerrainType[] = [
 ];
 
 export const TERRAIN_LABELS: Readonly<Record<TerrainType, string>> = {
-  shrub: "灌木 / 篱笆 / 小哨站",
-  garden: "草坪花园",
+  shrub: "灌木 / 花园",
   rowhouses: "像素排屋",
   workshop: "工坊群落",
   palace: "尖顶宫殿",
@@ -167,15 +164,16 @@ export function paintGrass(
   }
 }
 
-// ---------- 1. 灌木 / 篱笆 / 小哨站 ----------
+// ---------- 1. 灌木 / 花园（矮地貌） ----------
 
 /**
  * 低地貌都画成"连续剪影"：相邻的柱子连成一整片，深色轮廓线只画在整片的上沿和右缘，
  * 台阶的立面才露背光。纹理一律按柱子的绝对序号（anchor + i）排布，不按屏幕 x ——
  * 滚动的时候它们跟着内容走，不会闪。
  *
- * 灌木：比草地亮的绿色灌木丛，上沿一道轮廓线，右缘背光 + 轮廓；每根柱子一朵花。
- * 篱笆：两行高的木篱笆，每根柱子一根桩（轮廓色），桩之间是受光的横杆。
+ * 绿篱：比草地亮的绿色灌木丛，上沿一道轮廓线，右缘背光 + 轮廓；每根柱子一朵花。
+ * 数据流里矮地貌至少 2 行高（见 shape.ts 的 LOW_MIN_ROWS），所以读得出"一片绿篱"而不是一道颜色。
+ * 1 行高的柱子（只有画廊样本里才有）画成篱笆：每根柱子一根桩（轮廓色），桩之间是受光的横杆。
  * 小哨站：灌木丛里最高的那根柱子换成带屋顶的小屋。
  */
 
@@ -248,7 +246,7 @@ export const paintShrub = (
       hut(g, x, layout, opt);
       return;
     }
-    const rows = Math.min(5, h);
+    const rows = Math.min(6, h);
     // 轮廓行在上，灌木体是 rows 行受光的绿
     const top = ground - rows;
     g.rect(x, top + 1, w, rows, Px.GrassLight);
@@ -266,61 +264,8 @@ export const paintShrub = (
     // 花：每根柱子一朵，颜色按柱子的绝对序号轮换（滚动时跟着柱子走）
     g.set(x + 1, top + 1, FLOWERS[(anchor + i) % 3] ?? Px.Roof);
   });
-};
-
-// ---------- 2. 草坪花园 ----------
-
-/**
- * 草坪花园（连续剪影）：底下是一条浅褐色的苗床，上面是深绿的树篱，树篱上沿一道轮廓线，
- * 每隔一根柱子在轮廓线上开一丛两格宽的花；相邻的柱子连成整片，背光和轮廓只画在露出的右缘。
- * 三根柱以上的花园在最高的柱子上立一座小喷泉：石槽 + 点缀色的水柱。
- */
-export const paintGarden = (
-  g: PixelGrid,
-  x0: number,
-  heights: readonly number[],
-  layout: Layout,
-  _opt?: PaintOptions,
-  anchor = 0,
-) => {
-  const ground = groundRow(layout);
-  const w = layout.columnWidth;
-  let maxI = -1;
-  let maxH = 0;
-  let count = 0;
-  heights.forEach((h, i) => {
-    if (h > 0) {
-      count++;
-      if (h > maxH) {
-        maxH = h;
-        maxI = i;
-      }
-    }
-  });
-  heights.forEach((h, i) => {
-    if (h <= 0) return;
-    const x = x0 + i * w;
-    const open = rightRows(heights, i) < 1;
-    // 苗床：连续的一条，片头受光，片尾收轮廓
-    g.rect(x, ground, w, 1, Px.WallShade);
-    if ((heights[i - 1] ?? 0) < 1) g.set(x, ground, Px.Wall);
-    if (open) g.set(x + 3, ground, Px.Outline);
-    // 树篱：上沿轮廓线，下面是深绿
-    const top = ground - h + 1;
-    if (h >= 2) {
-      g.rect(x, top + 1, w, ground - top - 1, Px.GrassDark);
-      g.rect(x, top, w, 1, Px.Outline);
-      const end = Math.min(ground - 1, sideEnd(heights, i, ground));
-      if (end >= top + 1) g.rect(x + 3, top + 1, 1, end - top, Px.Outline);
-    }
-    // 花：每隔一根柱子一丛，两格宽；开在树篱上沿（只有苗床的就开在苗床上方）
-    if ((anchor + i) % 2 === 0) {
-      const bloom = FLOWERS[Math.floor((anchor + i) / 2) % 3] ?? Px.Roof;
-      g.set(x + 1, top, bloom);
-      g.set(x + 2, top, bloom);
-    }
-  });
-  if (count >= 3 && maxI >= 0) {
+  // 三根柱以上的绿篱在最高的那根柱子上立一座小喷泉：石槽 + 点缀色的水柱（原"草坪花园"的标志）
+  if (count >= 3 && maxI >= 0 && maxH < 3) {
     const fx = x0 + maxI * w + 1;
     g.rect(fx, ground, 3, 1, Px.Stone);
     g.set(fx, ground, Px.StoneLight);
@@ -329,7 +274,7 @@ export const paintGarden = (
   }
 };
 
-// ---------- 3. 像素排屋 / 4. 工坊群落 ----------
+// ---------- 2. 像素排屋 / 3. 工坊群落 ----------
 
 type RoofKind = "gable" | "shed" | "flat";
 
@@ -525,7 +470,7 @@ export const paintPalace = (
   });
 };
 
-// ---------- 6. 复古城堡 ----------
+// ---------- 5. 复古城堡 ----------
 
 function castleTower(
   g: PixelGrid,
@@ -602,7 +547,7 @@ export const paintCastle = (
   }
 };
 
-// ---------- 7. 通天高塔 ----------
+// ---------- 6. 通天高塔 ----------
 
 function argmax(values: readonly number[]): number {
   let best = -1;
@@ -660,7 +605,7 @@ export const paintTower = (
   g.set(cx, ground, Px.Outline);
 };
 
-// ---------- 8. 巨型建筑群 ----------
+// ---------- 7. 巨型建筑群 ----------
 
 export const paintMega = (
   g: PixelGrid,
@@ -705,7 +650,6 @@ export const paintMega = (
 
 export const PAINTERS: Readonly<Record<TerrainType, Painter>> = {
   shrub: paintShrub,
-  garden: paintGarden,
   rowhouses: paintRowhouses,
   workshop: paintWorkshop,
   palace: paintPalace,

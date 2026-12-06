@@ -1,7 +1,7 @@
 import type { PixelGrid } from "./grid.ts";
 import { DEFAULT_LAYOUT, type Layout } from "./layout.ts";
 import type { Cluster } from "./render.ts";
-import { classify, toRows } from "./terrain/classify.ts";
+import { classify, type HeightCurve, toRows } from "./terrain/classify.ts";
 import {
   type BackgroundOffsets,
   PAINTERS,
@@ -9,6 +9,7 @@ import {
   paintGrass,
   type TerrainType,
 } from "./terrain/painters.ts";
+import { shapeHeights } from "./terrain/shape.ts";
 
 /**
  * 时序数据流 → 一条地貌条。
@@ -45,6 +46,10 @@ export interface ViewOptions {
    * 安静的时段就是空的，不铺矮地貌。0 表示只要大于 0 就画。
    */
   floor: number;
+  /** 高度曲线：行数怎么由"占峰值的比例"换算来。默认开方。 */
+  heightCurve?: HeightCurve;
+  /** 按地貌类型整出固定轮廓（台地化、锯齿、对称……）。默认开。 */
+  shape?: boolean;
   /**
    * 背景视差：天空、地面相对地貌滚动速度的比例（0 = 钉在屏幕上，1 = 同速）。
    */
@@ -193,8 +198,10 @@ export class TerrainStream {
       items: StreamColumn[];
     }
     const windows = new Map<number, Win>();
+    // 窗口要整组留着：左边滚出屏幕的柱子还参与判型和整形，整形的起点才是窗口的第一根柱子
+    const keepX = -(wc + 1) * columnWidth;
     this.columns.forEach((c, i) => {
-      if (xOf(c.at) < -columnWidth) return;
+      if (xOf(c.at) < keepX) return;
       const index = this.first + i;
       const k = Math.floor(index / wc);
       const w = windows.get(k);
@@ -203,7 +210,7 @@ export class TerrainStream {
     });
     for (const k of this.locked.keys()) if (!windows.has(k)) this.locked.delete(k);
 
-    const isLow = (t: TerrainType): boolean => t === "shrub" || t === "garden";
+    const isLow = (t: TerrainType): boolean => t === "shrub";
     const clusters: PlacedCluster[] = [];
     for (const [k, w] of windows) {
       const head = w.items[0];
@@ -222,11 +229,13 @@ export class TerrainStream {
       if (held !== undefined && (full || settled || (isLow(held) && isLow(fresh)))) type = held;
       this.locked.set(k, type);
 
-      const rows = toRows(values, peak, 0, this.maxRows);
-      // 空地阈值：值不到峰值一小截的柱子留空
-      for (let j = 0; j < rows.length; j++) {
-        if (o.floor > 0 && (values[j] ?? 0) < o.floor * peak) rows[j] = 0;
-      }
+      // 行数：按高度曲线换算，不到空地阈值的柱子留空；再按类型整出轮廓
+      let rows = toRows(values, peak, 0, this.maxRows, {
+        curve: o.heightCurve ?? "sqrt",
+        floor: o.floor,
+      });
+      if (o.shape ?? true)
+        rows = shapeHeights(type, rows, { anchor, slot: wc, maxRows: this.maxRows });
       clusters.push({
         type,
         heights: w.items.map((c, j) => growRows(rows[j] ?? 0, o.now - c.at, o.grow)),

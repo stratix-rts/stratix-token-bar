@@ -38,13 +38,13 @@ const opt = { night: tokens.shading.night };
 
 const COLUMN_MS = 300;
 const WIDTH = 400;
-// 一段精心排过的数据：空地、篱笆、灌木、花园、楼群、矮地貌、楼群
+// 一段精心排过的数据：空地、绿篱、楼群、矮地貌、楼群
 const DATA = [
   // 空地（低于 4%）
   ...[30, 20, 0, 10, 25, 15, 0, 20, 35, 5],
   // 矮灌木 + 篱笆 + 空柱
   ...[100, 118, 0, 0, 125, 140, 0, 0, 118, 0],
-  // 花园：连续的低值
+  // 绿篱：连续的低值
   ...[80, 95, 70, 110, 100, 85, 120, 90, 105, 75],
   // 楼群
   ...[500, 800, 650, 900, 700, 850, 600, 950, 750, 880],
@@ -68,7 +68,7 @@ function frame(
     now,
     width: WIDTH,
     columnMs: COLUMN_MS,
-    windowColumns: 10,
+    windowColumns: 20,
     grow,
     peakTau: 8000,
     floor: 0.04,

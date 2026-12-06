@@ -89,7 +89,7 @@ function renderHero(brighten = 0): void {
   paint(canvas, t, clusters, state.scale, brighten);
 }
 
-// ---------- 八类地貌 ----------
+// ---------- 七类地貌 ----------
 
 const BG_ROLES: ReadonlySet<number> = new Set([
   Px.Grass,
@@ -162,7 +162,7 @@ const COLOR_USE: Readonly<Record<ColorTokenKey, string>> = {
   outline: "轮廓线、门、天线",
   "wall.light": "砖木墙受光面（左、上）、篱笆横杆",
   "wall.base": "砖木墙本色：排屋、工坊、哨站",
-  "wall.shade": "砖木墙背光面（右）、花园的苗床",
+  "wall.shade": "砖木墙背光面（右）",
   "roof.light": "屋顶受光面",
   "roof.base": "屋顶本色：陶土红",
   "roof.shade": "屋顶背光面、屋檐",

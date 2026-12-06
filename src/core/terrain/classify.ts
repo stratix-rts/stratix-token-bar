@@ -12,8 +12,10 @@ export interface ClusterFeatures {
   centerRatio: number;
   /** 两端均值 ÷ 中段均值。 */
   edgeRatio: number;
-  /** 峰值 ÷ 其余柱的均值（剔除峰值左右各一柱）。 */
+  /** 峰值 ÷ 其余柱的均值（剔除峰值左右各一柱；空柱算在内）。 */
   spike: number;
+  /** 峰值 ÷ 其余柱的最高值（同上）：明显大于 1 才是一座"孤塔"，而不是噪声里的一个尖峰。 */
+  lone: number;
   /** 峰值是否落在中三分之一。 */
   peakCentered: boolean;
   /** 峰值是否落在两端三分之一。 */
@@ -34,12 +36,29 @@ function argmax(values: readonly number[]): number {
   return best;
 }
 
-/** 把原始消耗量（单柱总量）按"视窗相对极值"换算成建筑行数。0 表示空柱。 */
+/** 高度曲线。linear：行数和占比成正比；sqrt：开方，把矮的拉高。 */
+export type HeightCurve = "sqrt" | "linear";
+
+export interface HeightScale {
+  curve: HeightCurve;
+  /** 空地阈值：占比低于它的柱子留空（0 = 只要大于 0 就画）。 */
+  floor: number;
+}
+
+export const DEFAULT_HEIGHT_SCALE: Readonly<HeightScale> = { curve: "sqrt", floor: 0.04 };
+
+/**
+ * 把原始消耗量（单柱总量）按"视窗相对极值"换算成建筑行数。0 表示空柱。
+ * token 消耗是突发的：一个大尖峰就把其余柱子压成一两行，什么都认不出来。
+ * 所以默认用开方曲线 —— 占峰值 10% 的柱子占约 1/4 的高度，而不是 1/10；
+ * 曲线从空地阈值起步，刚过阈值的柱子只有 1 行，越过阈值不会突然跳高。
+ */
 export function toRows(
   values: readonly number[],
   viewportMax: number,
   viewportMin: number,
   maxRows: number,
+  scale: Readonly<HeightScale> = DEFAULT_HEIGHT_SCALE,
 ): number[] {
   const span = viewportMax - viewportMin;
   // 视窗内全相等：没有起伏可言，给一个中低高度的平整地貌。
@@ -50,7 +69,10 @@ export function toRows(
   return values.map((v) => {
     if (v <= 0) return 0;
     const t = (v - viewportMin) / span;
-    return Math.max(1, Math.min(maxRows, 1 + Math.round(t * (maxRows - 1))));
+    if (scale.floor > 0 && t < scale.floor) return 0;
+    const f =
+      scale.curve === "linear" ? t : Math.sqrt(Math.max(0, (t - scale.floor) / (1 - scale.floor)));
+    return Math.max(1, Math.min(maxRows, 1 + Math.round(f * (maxRows - 1))));
   });
 }
 
@@ -89,7 +111,8 @@ export function features(
     return a / b;
   };
   const peak = n > 0 ? argmax(values) : 0;
-  const rest = values.filter((_, i) => Math.abs(i - peak) > 1 && (values[i] ?? 0) > 0);
+  const rest = values.filter((_, i) => Math.abs(i - peak) > 1);
+  const restMax = Math.max(...rest);
   return {
     fill: n === 0 ? 0 : nonzero.length / n,
     level: viewportMax > EPS ? max / viewportMax : 0,
@@ -98,6 +121,8 @@ export function features(
     edgeRatio: ratio(edge, c),
     // 剩下的柱子还没到：不下结论；凑满了也没有"其余柱"可比：无穷大
     spike: rest.length > 0 ? max / mean(rest) : n < width ? 1 : Number.POSITIVE_INFINITY,
+    // 其余柱还没到：不下结论；其余全是空的：没有可比的，无穷大
+    lone: restMax > EPS ? max / restMax : n < width ? 1 : Number.POSITIVE_INFINITY,
     peakCentered: peak >= k && peak < width - k,
     peakAtEdge: peak < k || peak >= width - k,
   };
@@ -110,13 +135,15 @@ export function classify(
   slot = values.length,
 ): TerrainType {
   const f = features(values, viewportMax, slot);
-  if (f.fill === 0) return "garden";
-  if (f.level < 0.15 && f.fill < 0.6) return "shrub";
-  if (f.level < 0.15) return "garden";
-  if (f.spike >= 2.5 && f.cv > 0.3) return "tower";
+  // 矮地貌只有一种：峰值不到视窗峰值 15% 的窗口都是绿篱（全空的也是它，什么都不画）
+  if (f.fill === 0 || f.level < 0.15) return "shrub";
+  // 高塔是"平地上孤零零一座"：峰至少是其余任何一根柱子的 2.5 倍。
+  // 只看"峰 ÷ 其余均值"不够 —— token 消耗是突发的，尖峰在噪声里也常见，那样判出来的塔到处都是。
+  if (f.lone >= 2.5) return "tower";
   if (f.centerRatio >= 1.5 && f.peakCentered) return "palace";
   if (f.edgeRatio >= 1.5 && f.peakAtEdge) return "castle";
   if (f.level >= 0.75 && f.cv < 0.2) return "mega";
-  if (f.cv < 0.15) return "rowhouses";
+  // 排屋：起伏很小的窗口。token 数据噪声大，卡到 0.15 的话排屋几乎永远不出现
+  if (f.cv < 0.25) return "rowhouses";
   return "workshop";
 }

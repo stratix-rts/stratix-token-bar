@@ -36,7 +36,7 @@ import {
 
 const LAYOUT = DEFAULT_LAYOUT;
 /** 每多少根柱判一次地貌类型。 */
-const WINDOW_COLUMNS = 10;
+const WINDOW_COLUMNS = 20;
 /** 峰值离开视窗后的衰减时间常数（ms）。 */
 /** 空地阈值：柱子的值不到峰值的这个比例时留空（露出草地）。 */
 const FLOOR = 0.04;
