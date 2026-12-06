@@ -26,6 +26,13 @@ import {
 } from "../../src/theme/index.ts";
 import { applyTheme, initialTheme, saveTheme, type ThemeName } from "../page.ts";
 import { SCENARIO_LABELS, SCENARIOS, type Scenario, TokenSim } from "./sim.ts";
+import {
+  attachColumnTip,
+  type ColumnRenderer,
+  type ColumnTip,
+  customColumnRenderer,
+  defaultColumnRenderer,
+} from "./tooltip.ts";
 
 const LAYOUT = DEFAULT_LAYOUT;
 /** 每多少根柱判一次地貌类型。 */
@@ -55,7 +62,6 @@ const state = {
   scenario: scenarioParam(),
   theme: initialTheme() as ThemeName,
   scale: 2,
-  brighten: 0,
 };
 
 const tokens = (): DesignTokens => (state.theme === "dark" ? darkTokens : lightTokens);
@@ -76,6 +82,12 @@ let clock = 0;
 let nextAt = 0;
 let lastValue = 0;
 let dirty = true;
+/** 指着的那根柱子（在哪个条上、逻辑像素 x）。指着的时候滚动暂停。 */
+let hover: { host: HTMLElement; x: number } | undefined;
+/** 提示框用哪个渲染函数。 */
+let tipRenderer: ColumnRenderer = defaultColumnRenderer;
+/** 主条最近一次的视窗：悬停时按它查一根柱子的行数和地貌类型。 */
+let latestView: StreamView | undefined;
 
 /** 切时间尺度或数据场景后：用模拟历史把一屏填满，免得从空白开始。 */
 function rebuild(): void {
@@ -114,10 +126,39 @@ function canvasIn(host: HTMLElement, label: string): HTMLCanvasElement {
   return canvas;
 }
 
+/** 一条在某个缩放下有多少逻辑像素宽。 */
+function barWidth(host: HTMLElement, scale: number): number {
+  return Math.max(LAYOUT.columnWidth * 4, Math.floor(host.clientWidth / scale));
+}
+
+/** 鼠标的视口 x 落在哪根柱子上（不在柱子上返回 undefined）。 */
+function locate(host: HTMLElement, scale: number, clientX: number): ColumnTip | undefined {
+  const ms = TIERS[state.tier] ?? 300;
+  const width = barWidth(host, scale);
+  const lx = (clientX - host.getBoundingClientRect().left) / scale;
+  if (!latestView || lx < 0 || lx >= width) return undefined;
+  const col = stream.columnAt(clock - ((width - lx) * ms) / LAYOUT.columnWidth, ms);
+  if (!col) return undefined;
+  const cluster = latestView.clusters.find(
+    (c) => col.index >= c.anchor && col.index < c.anchor + c.heights.length,
+  );
+  const j = cluster ? col.index - cluster.anchor : 0;
+  return {
+    index: col.index,
+    at: col.at,
+    end: col.at + ms,
+    value: col.value,
+    rows: cluster?.heights[j] ?? 0,
+    share: latestView.peak > 0 ? col.value / latestView.peak : 0,
+    type: cluster?.type,
+    x: cluster ? cluster.x + j * LAYOUT.columnWidth : Math.floor(lx),
+  };
+}
+
 /** 画一条：返回这个视窗里的群落（放大条和读数共用主条的那一份）。 */
 function drawBar(host: HTMLElement, scale: number, label: string): StreamView {
   const t = tokens();
-  const width = Math.max(LAYOUT.columnWidth * 4, Math.floor(host.clientWidth / scale));
+  const width = barWidth(host, scale);
   const view = stream.view({
     now: clock,
     width,
@@ -131,7 +172,17 @@ function drawBar(host: HTMLElement, scale: number, label: string): StreamView {
   const grid = new PixelGrid(width, LAYOUT.rows);
   paintStream(grid, view, LAYOUT, { night: t.shading.night });
   const ctx = fitCanvas(canvasIn(host, label), grid, scale);
-  drawGrid(ctx, grid, palette(), 0, 0, scale, state.brighten);
+  drawGrid(ctx, grid, palette(), 0, 0, scale);
+  // 指着的那一柱提亮：只重画这一柱宽的一条
+  if (hover && hover.host === host) {
+    const w = LAYOUT.columnWidth * scale;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(hover.x * scale, 0, w, grid.height * scale);
+    ctx.clip();
+    drawGrid(ctx, grid, palette(), 0, 0, scale, t.shading.hoverBrighten);
+    ctx.restore();
+  }
   return view;
 }
 
@@ -149,7 +200,7 @@ function renderReadout(view: StreamView): void {
       `天空 ×${t.motion.parallax.sky} · 地面 ×${t.motion.parallax.ground}（相对地貌滚动速度）`,
     ],
     ["生长", `${t.motion.grow.duration} ms · ${t.motion.grow.easing}`],
-    ["状态", state.playing ? "播放中" : "已暂停"],
+    ["状态", state.playing ? (hover ? "指着柱子：滚动暂停" : "播放中") : "已暂停"],
   ];
   byId("readout").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 
@@ -168,6 +219,7 @@ function renderReadout(view: StreamView): void {
 
 function render(): void {
   const view = drawBar(byId("live"), state.scale, "实时地貌条：随时间从右向左滚动的像素城镇");
+  latestView = view;
   drawBar(byId("zoom"), ZOOM_SCALE, "最新一段地貌的放大图");
   renderReadout(view);
 }
@@ -176,7 +228,8 @@ let lastFrame = 0;
 let lastTs = 0;
 function frame(ts: number): void {
   requestAnimationFrame(frame);
-  if (state.playing) {
+  // 指着柱子的时候不推进时钟：滚动停住，指的那一柱不会从鼠标底下溜走
+  if (state.playing && !hover) {
     clock += Math.min(100, Math.max(0, ts - lastTs));
     pump();
     dirty = true;
@@ -235,15 +288,29 @@ const setTheme = (theme: ThemeName): void => {
 };
 for (const r of themeRadios) r.addEventListener("change", () => setTheme(r.value as ThemeName));
 
-const live = byId("live");
-live.addEventListener("pointerenter", () => {
-  state.brighten = tokens().shading.hoverBrighten;
+const tipSelect = byId<HTMLSelectElement>("tip");
+tipSelect.addEventListener("change", (e) => {
+  tipRenderer =
+    (e.currentTarget as HTMLSelectElement).value === "custom"
+      ? customColumnRenderer
+      : defaultColumnRenderer;
   dirty = true;
 });
-live.addEventListener("pointerleave", () => {
-  state.brighten = 0;
-  dirty = true;
-});
+
+// 两条都能指：指上去滚动暂停、那一柱提亮、出提示框
+for (const [host, scale] of [
+  [byId("live"), () => state.scale],
+  [byId("zoom"), () => ZOOM_SCALE],
+] as const) {
+  attachColumnTip(host, {
+    locate: (clientX) => locate(host, scale(), clientX),
+    render: (tip, el) => tipRenderer(tip, el),
+    onHover: (tip) => {
+      hover = tip ? { host, x: tip.x } : undefined;
+      dirty = true;
+    },
+  });
+}
 window.addEventListener("resize", () => {
   dirty = true;
 });
@@ -252,6 +319,7 @@ window.addEventListener("resize", () => {
 
 setTheme(state.theme);
 byId<HTMLSelectElement>("scale").value = String(state.scale);
+tipSelect.value = "default";
 byId<HTMLSelectElement>("tier").value = String(state.tier);
 syncPlayButton();
 rebuild();

@@ -12,7 +12,7 @@ import {
 
 /**
  * 时序数据流 → 一条地貌条。
- * 这是组件的数据模型：柱子按时间从右往左滚动，每 windowColumns 根柱判一次地貌类型，
+ * 这是组件的数据模型：柱子按时间从右往左滚动，从左往右每 windowColumns 根柱分成一个窗口、各判一次地貌类型，
  * 新柱子按动效令牌长高，归一化用的峰值会缓动衰减。它不碰 Canvas，也不认识颜色。
  */
 
@@ -78,6 +78,9 @@ function growRows(target: number, age: number, grow: GrowStep): number {
   return Math.min(target, Math.round(target * grow.ease(t)));
 }
 
+/** 凑够这么多根柱子以后，一个非矮地貌的类型就定下来，不再随新柱子改判。 */
+const EARLY_LOCK_COLUMNS = 3;
+
 export class TerrainStream {
   private columns: StreamColumn[] = [];
   private first = 0;
@@ -109,6 +112,22 @@ export class TerrainStream {
       throw new RangeError(`columns must be pushed in time order: ${at} <= ${last.at}`);
     }
     this.columns.push({ value, at });
+  }
+
+  /** 某个时刻落在哪根柱子上（at ≤ time < at + columnMs）。悬停读数用；不在任何柱子上返回 undefined。 */
+  columnAt(time: number, columnMs: number): (StreamColumn & { index: number }) | undefined {
+    let lo = 0;
+    let hi = this.columns.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const c = this.columns[mid];
+      if (!c) break;
+      if (c.at <= time) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    const c = this.columns[hi];
+    if (!c || time >= c.at + columnMs) return undefined;
+    return { ...c, index: this.first + hi };
   }
 
   /** 丢掉某个时间点之前的柱子（已经滚出视窗的历史）。 */
@@ -166,9 +185,11 @@ export class TerrainStream {
       this.peakAt = o.now;
     }
 
-    // 按绝对柱序号分窗口；anchor 是窗口里第一根柱子的绝对序号
+    // 从左往右分窗口：anchor 是窗口最左边那根柱子的绝对序号，新柱子从右边一根根进到最右的窗口里。
+    // 窗口左边的柱子滚出视窗以后，items 从中间开始，head 记下跳过了几根。
     interface Win {
       anchor: number;
+      head: number;
       items: StreamColumn[];
     }
     const windows = new Map<number, Win>();
@@ -178,7 +199,7 @@ export class TerrainStream {
       const k = Math.floor(index / wc);
       const w = windows.get(k);
       if (w) w.items.push(c);
-      else windows.set(k, { anchor: k * wc, items: [c] });
+      else windows.set(k, { anchor: k * wc, head: index - k * wc, items: [c] });
     });
     for (const k of this.locked.keys()) if (!windows.has(k)) this.locked.delete(k);
 
@@ -187,15 +208,18 @@ export class TerrainStream {
     for (const [k, w] of windows) {
       const head = w.items[0];
       if (!head) continue;
+      const anchor = w.anchor + w.head;
       const values = w.items.map((c) => c.value);
 
-      // 地貌类型：窗口凑满柱子之前可以改判（矮地貌之间不来回跳），
-      // 凑满以后锁定 —— 否则峰值柱滚出视窗时，整片会突然换成另一种建筑。
-      const fresh = classify(values, peak);
+      // 地貌类型按窗口的完整宽度判（没到的柱子算未知）。
+      // 锁定：矮地貌之间不来回跳；一旦判成非矮地貌且已有 EARLY_LOCK_COLUMNS 根柱子，就定下来；
+      // 凑满以后更是不再改判 —— 否则一个形态会"刚出现就消失"，或者峰值柱滚出去时整片突然换建筑。
+      const fresh = classify(values, peak, wc);
       const held = this.locked.get(k);
       const full = w.anchor + wc <= this.first + this.columns.length;
+      const settled = held !== undefined && !isLow(held) && w.items.length >= EARLY_LOCK_COLUMNS;
       let type = fresh;
-      if (held !== undefined && (full || (isLow(held) && isLow(fresh)))) type = held;
+      if (held !== undefined && (full || settled || (isLow(held) && isLow(fresh)))) type = held;
       this.locked.set(k, type);
 
       const rows = toRows(values, peak, 0, this.maxRows);
@@ -207,7 +231,7 @@ export class TerrainStream {
         type,
         heights: w.items.map((c, j) => growRows(rows[j] ?? 0, o.now - c.at, o.grow)),
         x: Math.floor(xOf(head.at)),
-        anchor: w.anchor,
+        anchor,
       });
     }
     clusters.sort((p, q) => p.x - q.x);

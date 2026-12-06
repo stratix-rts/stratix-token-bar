@@ -54,34 +54,62 @@ export function toRows(
   });
 }
 
-export function features(values: readonly number[], viewportMax: number): ClusterFeatures {
+/**
+ * 算一个群落的轮廓特征。
+ * slot 是这个群落的完整宽度（柱数）；values 可以比 slot 短 —— 最右边那个群落还在往里进柱子。
+ * 没到的柱子算"未知"而不是 0：位置类特征（峰在左沿 / 居中 / 右沿、两端 ÷ 中段）按完整宽度来量，
+ * 有一边还没有数据时不下结论（记 1）。这样一个群落凑满的过程中判出来的类型和凑满以后是同一个，
+ * 不会"城墙刚冒头就变成别的"。
+ */
+export function features(
+  values: readonly number[],
+  viewportMax: number,
+  slot = values.length,
+): ClusterFeatures {
   const n = values.length;
+  const width = Math.max(slot, n);
   const nonzero = values.filter((v) => v > 0);
   const max = Math.max(0, ...values);
   const mu = mean(nonzero);
   const sd = Math.sqrt(mean(nonzero.map((v) => (v - mu) ** 2)));
-  const k = Math.max(1, Math.floor(n / 3));
-  const left = mean(values.slice(0, k));
-  const right = mean(values.slice(n - k));
-  const center = mean(values.slice(k, n - k));
-  const edge = (left + right) / 2;
+  const k = Math.max(1, Math.floor(width / 3));
+  const left = values.slice(0, k);
+  const right = values.slice(width - k);
+  const center = values.slice(k, width - k);
+  const avg = (g: readonly number[]): number | undefined => (g.length === 0 ? undefined : mean(g));
+  const l = avg(left);
+  const r = avg(right);
+  const edges = [l, r].filter((v): v is number => v !== undefined);
+  const edge = edges.length === 0 ? undefined : mean(edges);
+  const c = avg(center);
+  /** a ÷ b。有一边未知 → 1（不下结论）；b 为 0 而 a 不为 0 → 无穷大。 */
+  const ratio = (a: number | undefined, b: number | undefined): number => {
+    if (a === undefined || b === undefined) return 1;
+    if (b <= EPS) return a > EPS ? Number.POSITIVE_INFINITY : 1;
+    return a / b;
+  };
   const peak = n > 0 ? argmax(values) : 0;
   const rest = values.filter((_, i) => Math.abs(i - peak) > 1 && (values[i] ?? 0) > 0);
   return {
     fill: n === 0 ? 0 : nonzero.length / n,
     level: viewportMax > EPS ? max / viewportMax : 0,
     cv: mu > EPS ? sd / mu : 0,
-    centerRatio: edge > EPS ? center / edge : center > EPS ? Number.POSITIVE_INFINITY : 1,
-    edgeRatio: center > EPS ? edge / center : edge > EPS ? Number.POSITIVE_INFINITY : 1,
-    spike: mean(rest) > EPS ? max / mean(rest) : Number.POSITIVE_INFINITY,
-    peakCentered: peak >= k && peak < n - k,
-    peakAtEdge: peak < k || peak >= n - k,
+    centerRatio: ratio(c, edge),
+    edgeRatio: ratio(edge, c),
+    // 剩下的柱子还没到：不下结论；凑满了也没有"其余柱"可比：无穷大
+    spike: rest.length > 0 ? max / mean(rest) : n < width ? 1 : Number.POSITIVE_INFINITY,
+    peakCentered: peak >= k && peak < width - k,
+    peakAtEdge: peak < k || peak >= width - k,
   };
 }
 
 /** 由轮廓特征判定地貌类型。规则顺序即优先级。 */
-export function classify(values: readonly number[], viewportMax: number): TerrainType {
-  const f = features(values, viewportMax);
+export function classify(
+  values: readonly number[],
+  viewportMax: number,
+  slot = values.length,
+): TerrainType {
+  const f = features(values, viewportMax, slot);
   if (f.fill === 0) return "garden";
   if (f.level < 0.15 && f.fill < 0.6) return "shrub";
   if (f.level < 0.15) return "garden";

@@ -34,3 +34,50 @@
 #types .key {
   color: var(--muted);
 }
+
+/* 悬停读数：挂在 .box 上、浮在条的上方。像素风的硬边框，不用圆角和柔影。 */
+.box {
+  position: relative;
+}
+.col-tip {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 2px solid var(--ink);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.col-tip-k {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.col-tip b {
+  font-size: 14px;
+}
+.col-tip-muted {
+  color: var(--muted);
+}
+.col-tip-row {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+}
+.col-tip-meter {
+  display: block;
+  width: 160px;
+  height: 6px;
+  border: 1px solid var(--ink);
+  background: var(--panel);
+}
+.col-tip-meter i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
