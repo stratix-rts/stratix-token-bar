@@ -16,7 +16,7 @@ import {
 import { Px, ROLE_NAMES } from "../src/core/roles.ts";
 import { SAMPLE_CLUSTERS, SHOWCASE_CLUSTERS } from "../src/core/samples.ts";
 import { TERRAIN_LABELS, TERRAIN_TYPES } from "../src/core/terrain/painters.ts";
-import { contrast, hexToRgb, mix, type Rgb, rgbToHex } from "../src/theme/color.ts";
+import { contrast, hexToRgb } from "../src/theme/color.ts";
 import {
   COLOR_TOKEN_KEYS,
   type ColorTokenKey,
@@ -32,6 +32,7 @@ import {
   lightTokens,
   type StepTokens,
 } from "../src/theme/tokens.ts";
+import { applyTheme } from "./page.ts";
 
 type ThemeName = "light" | "dark";
 
@@ -71,30 +72,6 @@ function paint(
   const ctx = fitCanvas(canvas, grid, scale);
   drawGrid(ctx, grid, parsePalette(paletteFromTokens(t.color)), 0, 0, scale, brighten);
   return grid;
-}
-
-/** 页面配色：从天空主色朝白 / 黑推，文字用轮廓色（夜景用墙的受光色）。 */
-function pageOf(t: DesignTokens): Record<string, string> {
-  const base = hexToRgb(t.color.sky);
-  const grass = base;
-  const toward: Rgb = t.shading.night ? { r: 10, g: 13, b: 15 } : { r: 255, g: 253, b: 247 };
-  const bg = mix(grass, toward, 0.92);
-  const ink = hexToRgb(t.shading.night ? t.color.wall.light : t.color.outline);
-  return {
-    "--bg": rgbToHex(bg),
-    "--panel": rgbToHex(mix(grass, toward, 0.84)),
-    "--ink": rgbToHex(ink),
-    "--muted": rgbToHex(mix(ink, bg, 0.4)),
-    "--line": rgbToHex(mix(grass, bg, 0.5)),
-    "--accent": t.color.roof.base,
-    "--focus": t.shading.night ? t.color.windowLit : t.color.window,
-  };
-}
-
-function applyTheme(t: DesignTokens): void {
-  const root = document.documentElement;
-  root.dataset.theme = t.name;
-  for (const [name, value] of Object.entries(pageOf(t))) root.style.setProperty(name, value);
 }
 
 // ---------- 真实尺寸 ----------

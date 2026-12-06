@@ -1,0 +1,36 @@
+/* 演示页在画廊样式之上补的一点：按钮与实时条。 */
+.btn {
+  padding: 4px 14px;
+  border: 2px solid var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn[aria-pressed="false"] {
+  background: var(--panel);
+  color: var(--ink);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.bar a {
+  color: var(--accent);
+}
+#live,
+#zoom {
+  cursor: crosshair;
+}
+#live canvas,
+#zoom canvas {
+  border-bottom: 2px solid var(--line);
+}
+#types {
+  margin-top: 12px;
+  font-size: 13px;
+}
+#types .key {
+  color: var(--muted);
+}

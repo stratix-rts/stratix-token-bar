@@ -4,5 +4,9 @@ import { defineConfig } from "vite";
 export default defineConfig({
   root: "gallery",
   server: { port: 5173 },
-  build: { outDir: "../dist/gallery", emptyOutDir: true },
+  build: {
+    outDir: "../dist/gallery",
+    emptyOutDir: true,
+    rollupOptions: { input: { gallery: "index.html", demo: "demo/index.html" } },
+  },
 });

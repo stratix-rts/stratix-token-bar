@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>实时滚动演示 · Token 时序地貌条</title>
+    <meta name="description" content="Token 时序地貌条的实时滚动演示：模拟数据从右侧推进，建筑逐格长高。" />
+    <link rel="stylesheet" href="../style.css" />
+    <link rel="stylesheet" href="./demo.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="bar-text">
+        <h1>实时滚动演示</h1>
+        <p class="sub">模拟数据从右边推进，每根柱子按动效令牌长高。<a href="../">← 设计令牌画廊</a></p>
+      </div>
+      <form class="controls">
+        <button id="play" type="button" class="btn" aria-pressed="true">暂停</button>
+        <label class="seg">
+          时间尺度
+          <select id="tier">
+            <option value="0">每柱 0.15 秒</option>
+            <option value="1" selected>每柱 0.3 秒</option>
+            <option value="2">每柱 0.6 秒</option>
+            <option value="3">每柱 1.5 秒</option>
+            <option value="4">每柱 3 秒</option>
+          </select>
+        </label>
+        <label class="seg">
+          数据
+          <select id="scenario"></select>
+        </label>
+        <fieldset class="seg">
+          <legend>主题</legend>
+          <label><input type="radio" name="theme" value="light" />日间</label>
+          <label><input type="radio" name="theme" value="dark" />夜间</label>
+        </fieldset>
+        <label class="seg">
+          缩放
+          <select id="scale">
+            <option value="1">1×</option>
+            <option value="2" selected>2×</option>
+            <option value="3">3×</option>
+            <option value="4">4×</option>
+          </select>
+        </label>
+      </form>
+    </header>
+
+    <main class="wrap">
+      <section class="box" aria-labelledby="h-live">
+        <h2 id="h-live">实时地貌条</h2>
+        <p>横轴是时间，最新的柱子从右边缘进来。每 10 根柱判一次地貌类型；视窗里的峰值决定建筑高度，峰值滚出去以后慢慢降下来。鼠标移上去看提亮。</p>
+        <div id="live" class="strip" aria-live="off"></div>
+      </section>
+
+      <section class="box" aria-labelledby="h-zoom">
+        <h2 id="h-zoom">放大看最新的一段</h2>
+        <p>同一条数据流的右侧局部，用来逐格看生长和滚动。</p>
+        <div id="zoom" class="strip"></div>
+      </section>
+
+      <section class="box" aria-labelledby="h-readout">
+        <h2 id="h-readout">读数</h2>
+        <dl class="defs" id="readout"></dl>
+        <ul class="chips" id="types" aria-label="视窗里的地貌类型"></ul>
+      </section>
+    </main>
+  </body>
+</html>

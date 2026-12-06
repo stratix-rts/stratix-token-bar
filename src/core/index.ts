@@ -20,4 +20,13 @@ export {
 } from "./render.ts";
 export { COLOR_COUNT, PALETTE_SIZE, Px, ROLE_NAMES, type RoleName, roleOf } from "./roles.ts";
 export { SAMPLE_CLUSTERS, SAMPLE_HEIGHTS, SHOWCASE_CLUSTERS } from "./samples.ts";
+export {
+  type GrowStep,
+  type PlacedCluster,
+  paintStream,
+  type StreamColumn,
+  type StreamView,
+  TerrainStream,
+  type ViewOptions,
+} from "./stream.ts";
 export * from "./terrain/index.ts";
