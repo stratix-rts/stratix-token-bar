@@ -106,8 +106,8 @@ tools/             放大、叠帧、无头出图、发布脚本
 - 自动化测试和 CI
 - 接真实 token 数据源；演示页用的是模拟数据（`gallery/demo/sim.ts`）
 
-这个仓库是私有的；演示站点在公开仓库 [`stratix-rts/stratix-token-bar-demo`](https://github.com/stratix-rts/stratix-token-bar-demo)，只有构建产物。
+演示站点单独放在 [`stratix-rts/stratix-token-bar-demo`](https://github.com/stratix-rts/stratix-token-bar-demo)，那个仓库只有构建产物，由 `npm run publish:demo` 覆盖更新。
 
 ## License
 
-未指定（`UNLICENSED`）。
+[MIT](LICENSE) © 2026 stratix-rts

@@ -4,7 +4,7 @@
   "description": "Token 时序地貌条：把 token 消耗时序画成会生长的像素城镇（通用前端组件）",
   "type": "module",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "sideEffects": false,
   "engines": {
     "node": ">=22"
