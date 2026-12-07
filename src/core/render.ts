@@ -12,6 +12,10 @@ import {
 export interface Cluster {
   type: TerrainType;
   heights: readonly number[];
+  /** 风格序号（见 terrain/styles.ts）。缺省 0。 */
+  style?: number;
+  /** heights[0] 的绝对柱序号：纹理按它排布。缺省时按群落在这串里的位置累计。 */
+  anchor?: number;
 }
 
 export interface RenderContext {
@@ -42,10 +46,12 @@ export function paintClusters(
   opt: PaintOptions,
 ): number {
   let x = x0;
+  let column = 0;
   clusters.forEach((c, i) => {
     if (i > 0) x += layout.clusterGap * layout.columnWidth;
-    PAINTERS[c.type](g, x, c.heights, layout, opt);
+    PAINTERS[c.type](g, x, c.heights, layout, opt, c.anchor ?? column, c.style ?? 0);
     x += clusterWidth(c, layout);
+    column += c.heights.length;
   });
   return x;
 }

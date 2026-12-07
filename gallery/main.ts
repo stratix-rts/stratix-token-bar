@@ -16,6 +16,7 @@ import {
 import { Px, ROLE_NAMES } from "../src/core/roles.ts";
 import { SAMPLE_CLUSTERS, SHOWCASE_CLUSTERS } from "../src/core/samples.ts";
 import { TERRAIN_LABELS, TERRAIN_TYPES } from "../src/core/terrain/painters.ts";
+import { STYLE_COUNT, STYLE_NAMES } from "../src/core/terrain/styles.ts";
 import { contrast, hexToRgb } from "../src/theme/color.ts";
 import {
   COLOR_TOKEN_KEYS,
@@ -89,7 +90,7 @@ function renderHero(brighten = 0): void {
   paint(canvas, t, clusters, state.scale, brighten);
 }
 
-// ---------- 七类地貌 ----------
+// ---------- 十类地貌 × 三种风格 ----------
 
 const BG_ROLES: ReadonlySet<number> = new Set([
   Px.Grass,
@@ -122,17 +123,28 @@ function renderTypes(): void {
     const card = document.createElement("article");
     card.className = "card";
     card.innerHTML = `<div><span class="no">${no}</span><b>${label}</b> <span class="key">${type}</span></div>`;
-    const canvas = makeCanvas(`${label}的像素图案`);
-    card.append(canvas);
+    // 三种风格并排：风格 0 就是这一类的标准轮廓
+    const styles = document.createElement("ol");
+    styles.className = "styles";
+    card.append(styles);
     const chips = document.createElement("ul");
     chips.className = "chips";
     chips.setAttribute("aria-label", "用到的颜色令牌");
     card.append(chips);
     host.append(card);
 
-    const available = Math.max(120, card.clientWidth - 28);
-    const scale = scaleToFit(clusterWidth(sample, LAYOUT), available, 1, 6);
-    paint(canvas, t, [sample], scale);
+    const available = Math.max(90, Math.floor((card.clientWidth - 28 - 16) / STYLE_COUNT));
+    const scale = scaleToFit(clusterWidth(sample, LAYOUT), available, 1, 4);
+    STYLE_NAMES[type].forEach((name, style) => {
+      const li = document.createElement("li");
+      const canvas = makeCanvas(`${label}·${name}的像素图案`);
+      li.append(canvas);
+      const caption = document.createElement("span");
+      caption.textContent = name;
+      li.append(caption);
+      styles.append(li);
+      paint(canvas, t, [{ ...sample, style }], scale);
+    });
     // 令牌清单只看图案本身：在一张没有背景的网格上单独画一遍，云和星就不会混进来。
     const bare = new PixelGrid(Math.max(1, clusterWidth(sample, LAYOUT)), LAYOUT.rows);
     paintClusters(bare, [sample], 0, LAYOUT, { night: t.shading.night });

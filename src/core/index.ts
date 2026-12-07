@@ -19,7 +19,7 @@ export {
   renderStrip,
 } from "./render.ts";
 export { COLOR_COUNT, PALETTE_SIZE, Px, ROLE_NAMES, type RoleName, roleOf } from "./roles.ts";
-export { SAMPLE_CLUSTERS, SAMPLE_HEIGHTS, SHOWCASE_CLUSTERS } from "./samples.ts";
+export { SAMPLE_CLUSTERS, SHOWCASE_CLUSTERS, STYLE_CLUSTERS } from "./samples.ts";
 export {
   type GrowStep,
   type PlacedCluster,

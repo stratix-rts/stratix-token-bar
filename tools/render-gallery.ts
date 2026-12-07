@@ -4,8 +4,8 @@ import { DEFAULT_LAYOUT } from "../src/core/layout.ts";
 import { parsePalette, rasterize } from "../src/core/raster.ts";
 import { type Cluster, clustersWidth, clusterWidth, renderStrip } from "../src/core/render.ts";
 import { Px } from "../src/core/roles.ts";
-import { SAMPLE_CLUSTERS, SHOWCASE_CLUSTERS } from "../src/core/samples.ts";
-import { TERRAIN_TYPES } from "../src/core/terrain/painters.ts";
+import { SHOWCASE_CLUSTERS, STYLE_CLUSTERS } from "../src/core/samples.ts";
+import { STYLE_COUNT } from "../src/core/terrain/styles.ts";
 import {
   type DesignTokens,
   darkTokens,
@@ -22,15 +22,18 @@ import { Raster } from "./sheet.ts";
  *   node tools/render-gallery.ts   →  out/gallery-<theme>.png
  */
 const WIDTH = 1920;
-// 头部（标题 + 1x/2x 通栏）约 240，地貌行 × 250，调色板行约 130。
-const HEIGHT = 1160;
+// 头部（标题 + 1x/2x 通栏）约 240，十类地貌各一行 × ROW_H，调色板行约 130。
+const HEIGHT = 2460;
 const EN: readonly string[] = [
-  "SHRUB / GARDEN",
+  "SHRUB",
   "ROWHOUSES",
   "WORKSHOP",
+  "TERRACE",
   "PALACE",
   "CASTLE",
+  "BRIDGE",
   "TOWER",
+  "WINDMILL",
   "MEGA",
 ];
 const repeat = (clusters: readonly Cluster[], n: number): Cluster[] =>
@@ -82,30 +85,30 @@ function sheet(tokens: DesignTokens): Raster {
   r.blitGrid(wide2x, palette, MARGIN, y, 2);
   y += 40 + 32;
 
-  label("TERRAIN TYPES 10X");
-  const perRow = 3;
+  // 十类地貌各占一行，一行里是它的三种风格
+  label("TERRAIN TYPES X STYLES 8X");
   const cardW = 560;
   const cardGap = 80;
-  const cardH = 250;
-  const zoom = 10;
+  const ROW_H = 20 * 8 + 44;
+  const zoom = 8;
   const pad = 6;
-  TERRAIN_TYPES.forEach((type, i) => {
-    const col = i % perRow;
-    const row = Math.floor(i / perRow);
+  STYLE_CLUSTERS.forEach((sample, i) => {
+    const col = i % STYLE_COUNT;
+    const row = Math.floor(i / STYLE_COUNT);
     const cx = MARGIN + col * (cardW + cardGap);
-    const cy = y + row * cardH;
-    const sample = SAMPLE_CLUSTERS[i] ?? { type, heights: [] };
+    const cy = y + row * ROW_H;
     const w = clusterWidth(sample, layout) + pad * 2;
-    r.text(`${String(i + 1).padStart(2, "0")} ${EN[i] ?? ""}`, cx, cy, 2, inkIdx, palette);
+    const no = String(row + 1).padStart(2, "0");
+    r.text(col === 0 ? `${no} ${EN[row] ?? ""}` : `${no}.${col + 1}`, cx, cy, 2, inkIdx, palette);
     r.blitGrid(
       renderStrip(w, [sample], { layout, opt }, pad),
       palette,
       cx,
-      cy + cardH - 20 * zoom - 8,
+      cy + ROW_H - 20 * zoom - 8,
       zoom,
     );
   });
-  y += 3 * cardH + 16;
+  y += 10 * ROW_H + 16;
 
   label(`PALETTE 1-${(paletteFromTokens(tokens.color).length - 1).toString(16).toUpperCase()}`);
   const gap = 10;

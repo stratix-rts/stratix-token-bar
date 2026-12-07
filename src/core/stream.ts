@@ -10,6 +10,7 @@ import {
   type TerrainType,
 } from "./terrain/painters.ts";
 import { shapeHeights } from "./terrain/shape.ts";
+import { styleOfWindow } from "./terrain/styles.ts";
 
 /**
  * 时序数据流 → 一条地貌条。
@@ -61,6 +62,8 @@ export interface PlacedCluster extends Cluster {
   x: number;
   /** heights[0] 的绝对柱序号：纹理按它排布，滚动时才不会闪。 */
   anchor: number;
+  /** 风格序号（见 terrain/styles.ts）：按窗口序号轮换。 */
+  style: number;
 }
 
 export interface StreamView {
@@ -83,8 +86,36 @@ function growRows(target: number, age: number, grow: GrowStep): number {
   return Math.min(target, Math.round(target * grow.ease(t)));
 }
 
-/** 凑够这么多根柱子以后，一个非矮地貌的类型就定下来，不再随新柱子改判。 */
-const EARLY_LOCK_COLUMNS = 3;
+/**
+ * 一阵流量：窗口里从第一根有分量的柱子起，到后面连续空 EPISODE_GAP_COLUMNS 根为止的一段（空柱也在内）。
+ * 地貌类型只看这一阵的完整轮廓 —— 形状要等一阵过去才看得出来：
+ * 宫殿是一路爬上去再落回来，只看开头的几根，它和一路向上的台地没有区别。
+ * 窗口先凑满了就以已有的这一阵为准；这一阵之后的柱子只改高度，不改类型。
+ */
+const EPISODE_GAP_COLUMNS = 4;
+
+/** 这一阵的形状：去掉结尾的空柱 —— 它们只是"这一阵到这里为止"的标记，不属于形状。 */
+function episodeShape(episode: readonly number[]): number[] {
+  let end = episode.length;
+  while (end > 0 && (episode[end - 1] ?? 0) <= 0) end--;
+  return episode.slice(0, end);
+}
+
+/** 一个窗口的判型进度。 */
+interface WindowState {
+  type: TerrainType;
+  style: number;
+  /** 已经处理到哪根柱子（绝对序号，不含）。 */
+  next: number;
+  /** 这一阵的第一根有分量的柱子来了没有。 */
+  started: boolean;
+  /** 这一阵里每根柱子的值（空柱是 0）。 */
+  episode: number[];
+  /** 自上一根有分量的柱子以来，连续空了几根。 */
+  gap: number;
+  /** 类型是否已定。 */
+  locked: boolean;
+}
 
 export class TerrainStream {
   private columns: StreamColumn[] = [];
@@ -95,8 +126,8 @@ export class TerrainStream {
   private lastNow: number | undefined;
   /** 地貌累计滚过的距离（逻辑像素），背景视差按它算。 */
   private scroll = 0;
-  /** 已经凑满柱子的窗口锁定的地貌类型：窗口滚出去之前不再改判。 */
-  private readonly locked = new Map<number, TerrainType>();
+  /** 各个窗口的判型进度：类型一旦定下，窗口滚出去之前不再改判。 */
+  private readonly states = new Map<number, WindowState>();
   private readonly maxRows: number;
 
   constructor(private readonly layout: Layout = DEFAULT_LAYOUT) {
@@ -152,7 +183,7 @@ export class TerrainStream {
     this.peakAt = 0;
     this.lastNow = undefined;
     this.scroll = 0;
-    this.locked.clear();
+    this.states.clear();
   }
 
   /** 算出某一时刻、某个宽度的视窗里要画的群落。纯计算，可以每帧调用。 */
@@ -208,9 +239,8 @@ export class TerrainStream {
       if (w) w.items.push(c);
       else windows.set(k, { anchor: k * wc, head: index - k * wc, items: [c] });
     });
-    for (const k of this.locked.keys()) if (!windows.has(k)) this.locked.delete(k);
+    for (const k of this.states.keys()) if (!windows.has(k)) this.states.delete(k);
 
-    const isLow = (t: TerrainType): boolean => t === "shrub";
     const clusters: PlacedCluster[] = [];
     for (const [k, w] of windows) {
       const head = w.items[0];
@@ -218,26 +248,68 @@ export class TerrainStream {
       const anchor = w.anchor + w.head;
       const values = w.items.map((c) => c.value);
 
-      // 地貌类型按窗口的完整宽度判（没到的柱子算未知）。
-      // 锁定：矮地貌之间不来回跳；一旦判成非矮地貌且已有 EARLY_LOCK_COLUMNS 根柱子，就定下来；
-      // 凑满以后更是不再改判 —— 否则一个形态会"刚出现就消失"，或者峰值柱滚出去时整片突然换建筑。
-      const fresh = classify(values, peak, wc);
-      const held = this.locked.get(k);
-      const full = w.anchor + wc <= this.first + this.columns.length;
-      const settled = held !== undefined && !isLow(held) && w.items.length >= EARLY_LOCK_COLUMNS;
-      let type = fresh;
-      if (held !== undefined && (full || settled || (isLow(held) && isLow(fresh)))) type = held;
-      this.locked.set(k, type);
-
       // 行数：按高度曲线换算，不到空地阈值的柱子留空；再按类型整出轮廓
-      let rows = toRows(values, peak, 0, this.maxRows, {
+      const raw = toRows(values, peak, 0, this.maxRows, {
         curve: o.heightCurve ?? "sqrt",
         floor: o.floor,
       });
+
+      // 判型只看窗口里的第一阵有分量的流量。
+      // 这一阵过去了（后面连着空了几根）或者窗口凑满了 → 按它的完整轮廓定型，之后不再改判。
+      // 定型之前，已有的柱子先用普通的房子画（排屋 / 工坊 / 巨构），还没有有分量的柱子就是绿篱。
+      let st = this.states.get(k);
+      if (!st) {
+        st = {
+          type: "shrub",
+          style: styleOfWindow(k),
+          next: anchor,
+          started: false,
+          episode: [],
+          gap: 0,
+          locked: false,
+        };
+        this.states.set(k, st);
+      }
+      if (!st.locked) {
+        w.items.forEach((c, j) => {
+          const index = anchor + j;
+          if (index < st.next) return;
+          st.next = index + 1;
+          if ((raw[j] ?? 0) > 0) {
+            st.started = true;
+            st.gap = 0;
+          } else if (st.started) {
+            st.gap++;
+          }
+          if (st.started) st.episode.push(c.value);
+        });
+        const full = w.anchor + wc <= this.first + this.columns.length;
+        if (st.started && (st.gap >= EPISODE_GAP_COLUMNS || full)) {
+          const shape = episodeShape(st.episode);
+          const type = classify(shape, peak, shape.length);
+          if (type === "shrub" && !full) {
+            // 太矮的一阵（峰值不到视窗峰值的 15%）：不锁定，从下一根有分量的柱子重新起一阵
+            st.started = false;
+            st.episode = [];
+            st.gap = 0;
+            st.type = "shrub";
+          } else {
+            st.type = type;
+            st.locked = true;
+          }
+        } else {
+          const shape0 = episodeShape(st.episode);
+          st.type = st.started ? classify(shape0, peak, shape0.length, { simple: true }) : "shrub";
+        }
+      }
+      const type = st.type;
+
+      let rows = raw;
       if (o.shape ?? true)
         rows = shapeHeights(type, rows, { anchor, slot: wc, maxRows: this.maxRows });
       clusters.push({
         type,
+        style: st.style,
         heights: w.items.map((c, j) => growRows(rows[j] ?? 0, o.now - c.at, o.grow)),
         x: Math.floor(xOf(head.at)),
         anchor,
@@ -265,5 +337,7 @@ export function paintStream(
   opt: PaintOptions = { night: false },
 ): void {
   paintGrass(g, layout, opt, view.background);
-  for (const c of view.clusters) PAINTERS[c.type](g, c.x, c.heights, layout, opt, c.anchor);
+  for (const c of view.clusters) {
+    PAINTERS[c.type](g, c.x, c.heights, layout, opt, c.anchor, c.style);
+  }
 }
